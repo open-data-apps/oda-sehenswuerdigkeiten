@@ -72,8 +72,9 @@ test("Paket, lokale Config und README nennen 300/60 und keine Vollständigkeit",
     assert.match(t, /höchstens 300 Datensätze/, name);
     assert.match(t, /höchstens 60 Karten/, name);
     assert.match(t, /keine vollständige Erfassung/, name);
-    assert.match(t, /die nächstgelegenen unter den Treffern, die die DZT-Umkreissuche liefert/, name);
-    assert.match(t, /zwischen Abrufen wechseln/, name);
+    assert.match(t, /die nächstgelegenen Ziele im eingestellten Umkreis/, name);
+    assert.doesNotMatch(t, /zwischen Abrufen wechseln/, name);
+    assert.match(t, /con:limit 10000/, name);
   }
 });
 

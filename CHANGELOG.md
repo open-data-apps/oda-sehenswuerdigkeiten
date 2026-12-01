@@ -4,6 +4,10 @@ Alle wichtigen Änderungen an dieser Open Data App werden in dieser Datei dokume
 
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/) und diese App folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.8.22 - 2026-12-01
+- FIX: DZT-Umkreissuche setzt `con:limit 10000` und prüft vorab `con:totalHits`, um Kreise ab 10.000 Geo-Objekten in nach Mindestabstand sortierte `envelope`-Teilflächen aufzuteilen (Abbruch, sobald die 300 nächstgelegenen Ziele inklusive 5-km-Puffer vor der nächsten Teilfläche liegen). Ohne `con:limit` fehlten in Burladingen (25 km) je Lauf 12–67 der echten 300 nächstgelegenen Ziele; mit `con:limit 10000` lädt die Suche deterministisch die echten 300 nächstgelegenen (gemessen 01.12.2026: 25 km ~8,1 s, 50 km 19,8–25,5 s, 100 km ~44,1 s).
+- DOCS: UI-Hinweis, Paketbeschreibung und README an das stabile Abrufverhalten angepasst.
+
 ## 1.8.21 - 2026-11-03
 - FIX: Burgen, Schlösser, Ruinen und Baudenkmäler werden jetzt gefunden. Die Abfrage suchte Burgen nur über den Typ `schema:Castle`, den der DZT Knowledge Graph nicht verwendet; dort tragen sie `schema:LandmarksOrHistoricalBuildings` oder `odta:CastleOrVilla`. Vorher erreichte die App nur rund die Hälfte dieser Orte (SPARQL COUNT 03.11.2026: 650 von 1.341 mit Burg-, Schloss- oder Ruine-Namen), vor allem in Harz, Thüringen, Vogtland und Nordhessen (Harz, 25 km: 31 statt 11).
 - CHG: Mit den neuen Typen kommen auch Kirchen, Gedenkstätten und andere Denkmäler dazu. In dichten Regionen reichen die höchstens 300 geladenen Ziele deshalb weniger weit (z. B. Elsterberg, 25 km: bis rund 19 statt 22 km). Die Methodik nennt jetzt Baudenkmäler, Burgen und Schlösser.

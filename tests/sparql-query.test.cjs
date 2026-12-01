@@ -14,6 +14,7 @@ test("mit Koordinaten: Umkreissuche als Unterabfrage vor der Typprüfung", () =>
   const q = c.buildDztSparqlQuery(48.7406, 9.3108, 25);
   const sub = q.indexOf("{ SELECT DISTINCT ?s WHERE {");
   assert.ok(sub > 0 && sub < q.indexOf("con:entities ?s"));
+  assert.match(q, /con:limit 10000 ;\s*con:entities \?s \./);
   assert.ok(q.indexOf("con:entities ?s") < q.indexOf("?s a ?targetType"));
   assert.match(q, /FILTER\(\?targetType IN \(schema:TouristAttraction, [^)]*schema:NatureReserve\)\)/);
   assert.doesNotMatch(q, /VALUES \?targetType/);
@@ -41,4 +42,49 @@ test("ohne Koordinaten: unveränderte Typauswahl ohne Unterabfrage", () => {
   assert.match(q, /VALUES \?targetType \{[\s\S]*schema:TouristAttraction[\s\S]*schema:NatureReserve[\s\S]*\}\n  \?s a \?targetType \./);
   assert.doesNotMatch(q, /ORDER BY/);
   assert.match(q, /GROUP BY \?s\s+LIMIT 300$/);
+});
+
+test("loadDztData teilt ab 10.000 Geo-Objekten, stoppt früh bei entfernteren Boxen und kappt global bei 300", async () => {
+  const noopFn = () => {};
+  const ctx = vm.createContext({
+    console: { ...console, info: noopFn, warn: noopFn },
+    URL,
+    URLSearchParams,
+    sessionStorage: { getItem: () => null, setItem: noopFn },
+    window: { location: { href: "https://fixture.test/app/", pathname: "/app/", hostname: "fixture.test" }, addEventListener: noopFn },
+    document: { addEventListener: noopFn, querySelector: () => null, querySelectorAll: () => [] },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../app/app.js"), "utf8"), ctx);
+
+  // Kreis 100 km um Burladingen: Wurzel(15000) -> W(12000) -> SW(12000) -> W-SW(5000, minDist>50km) + E-SW(5000, 0km), NW(5000, 0km), E(5000, 0km)
+  const hits = [15000, 12000, 12000, 5000, 5000, 5000, 5000];
+  let hitIdx = 0;
+  let dataQueries = 0;
+  const makeRow = (id, lat, lng) => ({
+    s: { value: id },
+    name: { value: id },
+    lat: { value: String(lat) },
+    lng: { value: String(lng) },
+    types: { value: "https://schema.org/TouristAttraction" },
+  });
+  ctx.fetch = async (url) => {
+    const rawPath = new URL(String(url), "https://fixture.test").searchParams.get("path");
+    const q = new URLSearchParams(rawPath.split("?")[1]).get("query");
+    if (q.includes("con:totalHits")) {
+      return { ok: true, status: 200, json: async () => ({ results: { bindings: [{ swGeoTotal: { value: String(hits[hitIdx++]) } }] } }) };
+    }
+    dataQueries += 1;
+    // Die 3 inneren Boxen (minDist=0) liefern >300 Ziele innerhalb < 2 km; die 4. Box (minDist > 50 km) wird übersprungen.
+    const rows = dataQueries === 1
+      ? Array.from({ length: 300 }, (_, i) => makeRow(`https://ex.test/p${i}`, 48.2917 + i * 0.00003, 9.1122))
+      : [makeRow("https://ex.test/p0", 48.2917, 9.1122), makeRow("https://ex.test/extra", 48.2920, 9.1122)];
+    return { ok: true, status: 200, json: async () => ({ results: { bindings: rows } }) };
+  };
+
+  const state = { lat: 48.2917, lng: 9.1122, umkreis: 100, config: { apiurls: [{ name: "dztsparql", url: "https://proxy.opendatagermany.io/api/ts/v1/kg/sparql" }] } };
+  ctx.isSwActive = () => true;
+  const pois = await ctx.loadDztData(state);
+  assert.equal(pois.length, 300);
+  assert.equal(dataQueries, 3, "4. Box mit minDist > 50 km wurde durch Early-Stop übersprungen");
+  assert.ok(pois.some((p) => p["@id"] === "https://ex.test/extra"), "näheres Ziel aus innerer Box wurde global einsortiert");
 });

@@ -595,30 +595,67 @@ function resolveSwDztSource(configdata) {
     : { endpointUrl: "https://proxy.opendatagermany.io/api/ts/v1/kg/sparql", apiPath: "ts/v1/kg/sparql" };
 }
 
-function buildDztSparqlQuery(lat, lng, radiusKm) {
+function haversineKm(lat1, lng1, lat2, lng2) {
+  const R = 6371;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lng2 - lng1) * Math.PI / 180;
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+    Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function buildSwGeoQuery(lat, lng, radiusKm, box = null) {
+  const circle = {
+    geo_shape: {
+      geometry: {
+        shape: {
+          type: "circle",
+          radius: `${radiusKm}km`,
+          coordinates: [lng, lat]
+        },
+        relation: "intersects"
+      }
+    }
+  };
+  const query = box
+    ? {
+        bool: {
+          filter: [
+            circle,
+            {
+              geo_shape: {
+                geometry: {
+                  shape: {
+                    type: "envelope",
+                    coordinates: [
+                      [Number(box.west.toFixed(4)), Number(box.north.toFixed(4))],
+                      [Number(box.east.toFixed(4)), Number(box.south.toFixed(4))]
+                    ]
+                  },
+                  relation: "intersects"
+                }
+              }
+            }
+          ]
+        }
+      }
+    : circle;
+  return JSON.stringify({ query });
+}
+
+function buildDztSparqlQuery(lat, lng, radiusKm, geoQuery = null) {
   let geoFilter = "";
   const numLat = parseFloat(lat);
   const numLng = parseFloat(lng);
   const radius = parseFloat(radiusKm) || 25;
 
   if (!isNaN(numLat) && !isNaN(numLng) && numLat !== 0 && numLng !== 0) {
-    const geoShapeJson = JSON.stringify({
-      query: {
-        geo_shape: {
-          geometry: {
-            shape: {
-              type: "circle",
-              radius: `${radius}km`,
-              coordinates: [numLng, numLat]
-            },
-            relation: "intersects"
-          }
-        }
-      }
-    });
+    const geoShapeJson = geoQuery || buildSwGeoQuery(numLat, numLng, radius);
     geoFilter = `
   ?search a inst:dzt-geo-shapes ;
     con:query ${JSON.stringify(geoShapeJson)} ;
+    con:limit 10000 ;
     con:entities ?s .`;
   }
 
@@ -656,8 +693,7 @@ function buildDztSparqlQuery(lat, lng, radiusKm) {
   // 1.8.10: Mit Umkreis die nächstgelegenen Treffer zuerst (Abstandsquadrat mit Breitenkorrektur).
   // 1.8.11: COALESCE(…, 1e9) setzt fehlende und nicht numerische Koordinaten ans Ende – ein
   // Ausdrucksfehler im ORDER BY sortiert in SPARQL sonst vor alle Zahlen.
-  // Die DZT-Umkreissuche liefert wechselnde Kandidatenmengen;
-  // „nächstgelegen“ gilt daher für die jeweils gelieferten Treffer.
+  // 1.8.22: con:limit 10000 und Teilflächen-Aufteilung verhindern schwankende Teilmengen.
   const breitenFaktor = (Math.cos((numLat * Math.PI) / 180) ** 2).toFixed(4);
   const sortierung = geoFilter
     ? `\nORDER BY ASC(COALESCE((xsd:double(?lat) - ${numLat}) * (xsd:double(?lat) - ${numLat}) + (xsd:double(?lng) - ${numLng}) * (xsd:double(?lng) - ${numLng}) * ${breitenFaktor}, 1e9))`
@@ -741,6 +777,125 @@ function convertSparqlBindingToPoi(b) {
   };
 }
 
+async function fetchSwDztSparql(baseEndpoint, query, state, isLocalhost) {
+  const path = `${baseEndpoint}?${new URLSearchParams({ query }).toString()}`;
+  const relayUrl = `${getOdasAppBasePath()}/dzt?path=${encodeURIComponent(path)}`;
+  const response = await fetch(relayUrl, {
+    headers: { "Accept": "application/sparql-results+json" }
+  });
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error("Der Zugang zum DZT Knowledge Graph wurde abgelehnt (API-Key im Store prüfen).");
+  }
+  if (response.status === 429) {
+    throw new Error("Das Abfragelimit der DZT-Schnittstelle wurde erreicht. Bitte versuchen Sie es später erneut.");
+  }
+  if (response.status === 404 && isLocalhost) {
+    const fallback = await getLocalDemoPoisFallback(state);
+    if (fallback.length > 0) return { fallback };
+  }
+  if (!response.ok) {
+    throw new Error(`DZT-Schnittstelle antwortet mit Status HTTP ${response.status}`);
+  }
+
+  const data = await response.json();
+  if (data && data.success === false) throw new Error("Unbekanntes Antwortformat: Die Quelle meldet einen API-Fehler.");
+  return { data };
+}
+
+function extractSwPoisFromResponse(data) {
+  if (data && data.results && Array.isArray(data.results.bindings)) {
+    return data.results.bindings.map(convertSparqlBindingToPoi);
+  }
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data["@graph"])) return data["@graph"];
+  if (data && Array.isArray(data.things)) return data.things;
+  // F-112: Unbekannte Struktur ist kein gültiger Leerbestand.
+  throw new Error("Unbekanntes Antwortformat: SPARQL-Bindings oder eine POI-Liste erwartet.");
+}
+
+function swBoxMinDistKm(lat, lng, box) {
+  if (!box) return 0;
+  const cLat = Math.max(box.south, Math.min(lat, box.north));
+  const cLng = Math.max(box.west, Math.min(lng, box.east));
+  return haversineKm(lat, lng, cLat, cLng);
+}
+
+/* Der DZT-Connector liefert ohne con:limit wechselnde Teilmengen und kappt bei
+ * con:limit 10000 hart bei 10.000 Geo-Objekten. Kreise >= 10.000 Geo-Objekte werden
+ * deshalb vorab in Teilflächen zerlegt und nach Mindestabstand zum Zentrum sortiert. */
+async function planSwGeoQueries(baseEndpoint, lat, lng, radiusKm, state, isLocalhost) {
+  const winkel = radiusKm / 6371;
+  const latDelta = (winkel * 180 / Math.PI) * 1.01;
+  const lonDelta = (Math.asin(Math.min(1, Math.sin(winkel) / Math.cos(lat * Math.PI / 180))) * 180 / Math.PI) * 1.01;
+  const umkreisBox = {
+    west: lng - lonDelta,
+    east: lng + lonDelta,
+    south: lat - latDelta,
+    north: lat + latDelta
+  };
+
+  const teile = async (box, tiefe) => {
+    const geoQuery = buildSwGeoQuery(lat, lng, radiusKm, box);
+    const query = `PREFIX inst: <http://www.ontotext.com/connectors/elasticsearch/instance#>
+PREFIX con: <http://www.ontotext.com/connectors/elasticsearch#>
+SELECT ?swGeoTotal WHERE {
+  ?search a inst:dzt-geo-shapes ; con:query ${JSON.stringify(geoQuery)} ;
+    con:limit 1 ; con:totalHits ?swGeoTotal .
+}`;
+    const res = await fetchSwDztSparql(baseEndpoint, query, state, isLocalhost);
+    if (res.fallback) return { fallback: res.fallback };
+    const bindings = res.data && res.data.results && Array.isArray(res.data.results.bindings)
+      ? res.data.results.bindings
+      : null;
+    if (!bindings) {
+      throw new Error("Unbekanntes Antwortformat: SPARQL-Bindings für Geo-Trefferzahl erwartet.");
+    }
+    const wert = bindings[0] && bindings[0].swGeoTotal;
+    const total = wert && String(wert.value).trim() !== "" ? Number(wert.value) : NaN;
+    if (!Number.isSafeInteger(total) || total < 0) {
+      throw new Error("Unbekanntes Antwortformat: gültige Geo-Trefferzahl erwartet.");
+    }
+    if (total === 0) return { leaves: [] };
+    if (total < 10000) return { leaves: [{ geoQuery, minDistKm: swBoxMinDistKm(lat, lng, box) }] };
+    if (tiefe >= 8) {
+      throw new Error("Die Geo-Abfrage kann diesen Umkreis nicht vollständig erfassen. Bitte einen kleineren Umkreis einstellen.");
+    }
+    const bounds = box || umkreisBox;
+    let a, b;
+    if (tiefe % 2 === 0) {
+      const mitte = (bounds.west + bounds.east) / 2;
+      a = { ...bounds, east: mitte };
+      b = { ...bounds, west: mitte };
+    } else {
+      const mitte = (bounds.south + bounds.north) / 2;
+      a = { ...bounds, north: mitte };
+      b = { ...bounds, south: mitte };
+    }
+    const first = await teile(a, tiefe + 1);
+    if (first.fallback) return first;
+    const second = await teile(b, tiefe + 1);
+    if (second.fallback) return second;
+    return { leaves: first.leaves.concat(second.leaves) };
+  };
+
+  const result = await teile(null, 0);
+  if (result.fallback) return result;
+  result.leaves.sort((a, b) => a.minDistKm - b.minDistKm);
+  return result;
+}
+
+function rawPoiDistanceKm(rawPoi, refLat, refLng) {
+  const geo = rawPoi && rawPoi["schema:geo"];
+  if (!geo) return Infinity;
+  const rawLat = geo["schema:latitude"] ?? geo.latitude;
+  const rawLng = geo["schema:longitude"] ?? geo.longitude;
+  const lat = typeof rawLat === "object" && rawLat !== null ? parseFloat(rawLat["@value"]) : parseFloat(rawLat);
+  const lng = typeof rawLng === "object" && rawLng !== null ? parseFloat(rawLng["@value"]) : parseFloat(rawLng);
+  if (isNaN(lat) || isNaN(lng)) return Infinity;
+  return haversineKm(refLat, refLng, lat, lng);
+}
+
 async function loadDztData(state) {
   const isLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
   
@@ -773,44 +928,45 @@ async function loadDztData(state) {
 
   // Endpunkt ermitteln (Standard: ts/v1/kg/sparql)
   const baseEndpoint = resolveSwDztSource(state.config).apiPath;
-
-  const query = buildDztSparqlQuery(state.lat, state.lng, state.umkreis);
-  const path = `${baseEndpoint}?${new URLSearchParams({ query }).toString()}`;
-  const relayUrl = `${getOdasAppBasePath()}/dzt?path=${encodeURIComponent(path)}`;
+  const numLat = parseFloat(state.lat);
+  const numLng = parseFloat(state.lng);
+  const radius = parseFloat(state.umkreis) || 25;
+  const hasCoords = !isNaN(numLat) && !isNaN(numLng) && numLat !== 0 && numLng !== 0;
 
   try {
-    const response = await fetch(relayUrl, {
-      headers: { "Accept": "application/sparql-results+json" }
-    });
-
-    if (response.status === 401 || response.status === 403) {
-      throw new Error("Der Zugang zum DZT Knowledge Graph wurde abgelehnt (API-Key im Store prüfen).");
-    }
-    if (response.status === 429) {
-      throw new Error("Das Abfragelimit der DZT-Schnittstelle wurde erreicht. Bitte versuchen Sie es später erneut.");
-    }
-    if (response.status === 404 && isLocalhost) {
-      const fallback = await getLocalDemoPoisFallback(state);
-      if (fallback.length > 0) return fallback;
-    }
-    if (!response.ok) {
-      throw new Error(`DZT-Schnittstelle antwortet mit Status HTTP ${response.status}`);
-    }
-
-    const data = await response.json();
     let resultPois = [];
-    if (data && data.success === false) throw new Error("Unbekanntes Antwortformat: Die Quelle meldet einen API-Fehler.");
-    if (data && data.results && Array.isArray(data.results.bindings)) {
-      resultPois = data.results.bindings.map(convertSparqlBindingToPoi);
-    } else if (Array.isArray(data)) {
-      resultPois = data;
-    } else if (data && Array.isArray(data["@graph"])) {
-      resultPois = data["@graph"];
-    } else if (data && Array.isArray(data.things)) {
-      resultPois = data.things;
+    if (!hasCoords) {
+      const query = buildDztSparqlQuery(state.lat, state.lng, state.umkreis);
+      const res = await fetchSwDztSparql(baseEndpoint, query, state, isLocalhost);
+      if (res.fallback) return res.fallback;
+      resultPois = extractSwPoisFromResponse(res.data);
     } else {
-      // F-112: Unbekannte Struktur ist kein gültiger Leerbestand.
-      throw new Error("Unbekanntes Antwortformat: SPARQL-Bindings oder eine POI-Liste erwartet.");
+      const plan = await planSwGeoQueries(baseEndpoint, numLat, numLng, radius, state, isLocalhost);
+      if (plan.fallback) return plan.fallback;
+      if (!isSwActive(state)) return [];
+      const byId = new Map();
+      for (const leaf of plan.leaves) {
+        if (byId.size >= 300) {
+          const dists = Array.from(byId.values(), (entry) => entry.distKm).filter(Number.isFinite).sort((a, b) => a - b);
+          if (dists.length >= 300 && dists[299] + 5 <= leaf.minDistKm) break;
+        }
+        const query = buildDztSparqlQuery(numLat, numLng, radius, leaf.geoQuery);
+        const res = await fetchSwDztSparql(baseEndpoint, query, state, isLocalhost);
+        if (res.fallback) return res.fallback;
+        if (!isSwActive(state)) return [];
+        const batchPois = extractSwPoisFromResponse(res.data);
+        for (const poi of batchPois) {
+          const id = poi && (poi["@id"] || poi.id);
+          const distKm = rawPoiDistanceKm(poi, numLat, numLng);
+          if (distKm !== Infinity && distKm > radius) continue;
+          const key = id || `__anon_${byId.size}`;
+          if (!byId.has(key)) byId.set(key, { poi, distKm });
+        }
+      }
+      resultPois = Array.from(byId.values())
+        .sort((a, b) => (Number.isFinite(a.distKm) ? a.distKm : 1e9) - (Number.isFinite(b.distKm) ? b.distKm : 1e9))
+        .slice(0, 300)
+        .map((entry) => entry.poi);
     }
 
     // F-113: Alte Ladungen dürfen auch den Daten-Cache nicht mehr verändern.
@@ -1023,14 +1179,7 @@ function normalizeDztPoi(rawPoi, refLat, refLng) {
   // Distanzberechnung
   let distanceKm = null;
   if (lat !== null && lng !== null && refLat && refLng && !isNaN(lat) && !isNaN(lng)) {
-    const R = 6371; // km
-    const dLat = (lat - refLat) * Math.PI / 180;
-    const dLon = (lng - refLng) * Math.PI / 180;
-    const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-              Math.cos(refLat * Math.PI / 180) * Math.cos(lat * Math.PI / 180) *
-              Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    distanceKm = Math.round(R * c * 10) / 10;
+    distanceKm = Math.round(haversineKm(refLat, refLng, lat, lng) * 10) / 10;
   }
 
   const isOutlet = classifyOutlet(rawPoi);
@@ -1207,7 +1356,7 @@ function renderInitialLayout(state) {
         <!-- Ergebnisumfang: geladen vs. gefiltert, Grenze der Quellabfrage -->
         <div class="sw-result-scope-note">
           <p class="mb-0" id="${u}-result-scope" aria-live="polite"></p>
-          <p class="mb-0">Die DZT-Abfrage lädt höchstens 300 Datensätze: die nächstgelegenen unter den Treffern, die die DZT-Umkreissuche liefert. Diese Treffer können zwischen Abrufen wechseln; die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis.</p>
+          <p class="mb-0">Die DZT-Abfrage lädt höchstens 300 Datensätze: die nächstgelegenen Ziele im eingestellten Umkreis (Ziele ohne Koordinate zuletzt); die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis.</p>
         </div>
 
         <!-- Cockpit Scroll-Liste -->
