@@ -67,12 +67,13 @@ test("Paket-Beschreibungsarrays sind identisch", () => {
   assert.deepEqual(pkg["instanz-config"].beschreibung.default, pkg.beschreibung);
 });
 
-test("Paket, lokale Config und README nennen 300/60 und keine Vollständigkeit", () => {
+test("Paket, lokale Config und README nennen 300/Nachladen/60 und keine Vollständigkeit", () => {
   for (const [name, t] of [["Paket", paketText], ["lokal", lokalText], ["README", readme]]) {
-    assert.match(t, /höchstens 300 Datensätze/, name);
+    assert.match(t, /zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis/, name);
+    assert.match(t, /„Weitere Ziele laden“ (im Cockpit )?jeweils die nächsten 300/, name);
+    assert.doesNotMatch(t, /höchstens 300 Datensätze|kein weiteres Nachladen/, name);
     assert.match(t, /höchstens 60 Karten/, name);
     assert.match(t, /keine vollständige Erfassung/, name);
-    assert.match(t, /die nächstgelegenen Ziele im eingestellten Umkreis/, name);
     assert.doesNotMatch(t, /zwischen Abrufen wechseln/, name);
     assert.match(t, /con:limit 10000/, name);
   }
@@ -96,6 +97,7 @@ test("apiurls ist optional dokumentiert und kpiKontext1 behauptet keine Gesamtza
   for (const t of [pkg["instanz-config"].kpiKontext1.default, cfg.kpiKontext1]) {
     assert.doesNotMatch(t, /Gesamtzahl/);
     assert.match(t, /geladen/);
+    assert.doesNotMatch(t, /höchstens 300/);
   }
 });
 

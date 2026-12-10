@@ -292,6 +292,7 @@ function registerSwActionHandler(root, state) {
     const poiId = el.dataset.swPoiId || "";
     if (el.dataset.swAction === "open-detail") openDetailModal(state, poiId);
     else if (el.dataset.swAction === "focus-poi") focusPoiOnMap(state, poiId);
+    else if (el.dataset.swAction === "load-more") loadMoreSwPois(state);
   };
   // F-127: Als Schaltfläche deklarierte Katalogkarten brauchen echte Tastaturaktivierung.
   const handleSwKeys = (event) => {
@@ -378,6 +379,10 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
     standardFilter: String(configdata.standardFilter || "alle").trim(),
     allPois: [],
     poisLoaded: false,
+    // 1.8.23: Abfragegrenze; „Weitere Ziele laden“ erhöht sie um 300.
+    dztLimit: 300,
+    dztMoreAvailable: false,
+    loadingMore: false,
     filteredPois: [],
     markerMap: new Map(),
     map: null,
@@ -428,10 +433,7 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
     const rawPois = await loadDztData(state);
     if (!isSwActive(state)) return "";
 
-    // Normalisieren & nach Distanz sortieren
-    state.allPois = rawPois.map(p => normalizeDztPoi(p, state.lat, state.lng)).filter((p) => p && (p.distanceKm == null || p.distanceKm <= state.umkreis));
-    state.allPois.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
-    state.poisLoaded = true;
+    setSwPois(state, rawPois);
 
     // Karte initialisieren
     await initLeafletMap(state);
@@ -453,6 +455,48 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
     console.error("Fehler beim Laden der Sehenswürdigkeiten:", error);
     renderErrorMessage(state, error.message);
     return "";
+  }
+}
+
+// Normalisieren, auf den Umkreis begrenzen und nach Distanz sortieren.
+function setSwPois(state, rawPois) {
+  state.allPois = rawPois.map(p => normalizeDztPoi(p, state.lat, state.lng)).filter((p) => p && (p.distanceKm == null || p.distanceKm <= state.umkreis));
+  state.allPois.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
+  // Volle Grenze erreicht: Es kann weitere Treffer im Umkreis geben.
+  state.dztMoreAvailable = rawPois.length >= state.dztLimit;
+  state.poisLoaded = true;
+}
+
+// 1.8.23: „Weitere Ziele laden“ erhöht die Abfragegrenze um 300 und fragt neu ab.
+// Gemessen 10.12.2026 (Ettlingen): Die Abfragedauer hängt nicht von der Grenze ab.
+async function loadMoreSwPois(state) {
+  if (!state.poisLoaded || state.loadingMore) return;
+  const u = state.uid;
+  const btn = state.root.querySelector(`#${u}-load-more`);
+  const fehler = state.root.querySelector(`#${u}-load-more-error`);
+  state.loadingMore = true;
+  if (btn) { btn.disabled = true; btn.textContent = "Weitere Ziele werden geladen …"; }
+  if (fehler) fehler.hidden = true;
+  state.dztLimit += 300;
+  try {
+    const rawPois = await loadDztData(state);
+    if (!isSwActive(state)) return;
+    setSwPois(state, rawPois);
+    applyFilters(state);
+    updateFilterCounts(state);
+    updateMapMarkers(state);
+    renderDrawerList(state);
+    if (state.catalogMode) renderCatalogGrid(state);
+  } catch (error) {
+    if (!isSwActive(state)) return;
+    state.dztLimit -= 300;
+    if (fehler) {
+      fehler.textContent = `Weitere Ziele konnten nicht geladen werden: ${error.message}`;
+      fehler.hidden = false;
+    }
+  } finally {
+    state.loadingMore = false;
+    if (btn) { btn.disabled = false; btn.textContent = "Weitere Ziele laden"; }
   }
 }
 
@@ -644,7 +688,7 @@ function buildSwGeoQuery(lat, lng, radiusKm, box = null) {
   return JSON.stringify({ query });
 }
 
-function buildDztSparqlQuery(lat, lng, radiusKm, geoQuery = null) {
+function buildDztSparqlQuery(lat, lng, radiusKm, geoQuery = null, limit = 300) {
   let geoFilter = "";
   const numLat = parseFloat(lat);
   const numLng = parseFloat(lng);
@@ -743,7 +787,7 @@ WHERE {${typAuswahl}
   }
 }
 GROUP BY ?s${sortierung}
-LIMIT 300`;
+LIMIT ${limit}`;
 }
 
 function convertSparqlBindingToPoi(b) {
@@ -911,7 +955,8 @@ async function loadDztData(state) {
 
   // SessionStorage-Cache prüfen (beschleunigt Kaltstart & Reloads auf Mobile und Desktop drastisch)
   // F-114: Auch der Daten-Cache ist an die konfigurierte Quelle gebunden.
-  const cacheKey = `sw_dzt_cache_v3_${state.lat.toFixed(4)}_${state.lng.toFixed(4)}_${state.umkreis}_${encodeURIComponent(JSON.stringify(state.config.apiurls || []))}`;
+  const limit = state.dztLimit;
+  const cacheKey = `sw_dzt_cache_v3_${state.lat.toFixed(4)}_${state.lng.toFixed(4)}_${state.umkreis}_${limit}_${encodeURIComponent(JSON.stringify(state.config.apiurls || []))}`;
   try {
     const cachedEntry = sessionStorage.getItem(cacheKey);
     if (cachedEntry) {
@@ -936,7 +981,7 @@ async function loadDztData(state) {
   try {
     let resultPois = [];
     if (!hasCoords) {
-      const query = buildDztSparqlQuery(state.lat, state.lng, state.umkreis);
+      const query = buildDztSparqlQuery(state.lat, state.lng, state.umkreis, null, limit);
       const res = await fetchSwDztSparql(baseEndpoint, query, state, isLocalhost);
       if (res.fallback) return res.fallback;
       resultPois = extractSwPoisFromResponse(res.data);
@@ -946,11 +991,11 @@ async function loadDztData(state) {
       if (!isSwActive(state)) return [];
       const byId = new Map();
       for (const leaf of plan.leaves) {
-        if (byId.size >= 300) {
+        if (byId.size >= limit) {
           const dists = Array.from(byId.values(), (entry) => entry.distKm).filter(Number.isFinite).sort((a, b) => a - b);
-          if (dists.length >= 300 && dists[299] + 5 <= leaf.minDistKm) break;
+          if (dists.length >= limit && dists[limit - 1] + 5 <= leaf.minDistKm) break;
         }
-        const query = buildDztSparqlQuery(numLat, numLng, radius, leaf.geoQuery);
+        const query = buildDztSparqlQuery(numLat, numLng, radius, leaf.geoQuery, limit);
         const res = await fetchSwDztSparql(baseEndpoint, query, state, isLocalhost);
         if (res.fallback) return res.fallback;
         if (!isSwActive(state)) return [];
@@ -965,7 +1010,7 @@ async function loadDztData(state) {
       }
       resultPois = Array.from(byId.values())
         .sort((a, b) => (Number.isFinite(a.distKm) ? a.distKm : 1e9) - (Number.isFinite(b.distKm) ? b.distKm : 1e9))
-        .slice(0, 300)
+        .slice(0, limit)
         .map((entry) => entry.poi);
     }
 
@@ -1356,7 +1401,9 @@ function renderInitialLayout(state) {
         <!-- Ergebnisumfang: geladen vs. gefiltert, Grenze der Quellabfrage -->
         <div class="sw-result-scope-note">
           <p class="mb-0" id="${u}-result-scope" aria-live="polite"></p>
-          <p class="mb-0">Die DZT-Abfrage lädt höchstens 300 Datensätze: die nächstgelegenen Ziele im eingestellten Umkreis (Ziele ohne Koordinate zuletzt); die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis.</p>
+          <p class="mb-0">Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis (Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ jeweils die nächsten 300. Die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis.</p>
+          <button type="button" class="btn btn-sm btn-outline-primary mt-1" id="${u}-load-more" data-sw-action="load-more" hidden>Weitere Ziele laden</button>
+          <p class="mb-0 text-danger" id="${u}-load-more-error" role="alert" hidden></p>
         </div>
 
         <!-- Cockpit Scroll-Liste -->
@@ -2065,6 +2112,8 @@ function updateFilterCounts(state) {
       ? `Geladen: ${scope.loaded} · Passend zum Filter: ${scope.filtered}.`
       : "Daten werden geladen …";
   }
+  const loadMoreBtn = state.root.querySelector(`#${u}-load-more`);
+  if (loadMoreBtn) loadMoreBtn.hidden = !(state.poisLoaded && state.dztMoreAvailable);
   if (edgeCount) edgeCount.textContent = countText;
   if (mvtText) {
     const wrapper = state.root.querySelector(`#${u}-wrapper`);

@@ -4,6 +4,10 @@ Alle wichtigen Änderungen an dieser Open Data App werden in dieser Datei dokume
 
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/) und diese App folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.8.23 - 2026-12-10
+- NEU: Knopf „Weitere Ziele laden“ im Cockpit. Er erscheint, solange die DZT-Abfrage ihre Grenze voll ausschöpft, erhöht die Grenze um 300 und fragt neu ab, bis alle Ziele im Umkreis geladen sind. Vorher endete die Anzeige fest bei 300 Zielen (z. B. Ettlingen, 10 km: 300 von 474 Zielen, Schluss nach rund 7,8 km). Die Abfragedauer hängt nicht von der Grenze ab (gemessen 10.12.2026, Ettlingen 10 km ~4,4 s, 25 km ~10 s bei `LIMIT` 300 bis 1.200). Schlägt das Nachladen fehl, bleiben die geladenen Ziele erhalten und der Fehler wird angezeigt.
+- DOCS: Cockpit-Hinweis, Paketbeschreibung, Standardtext für `kpiKontext1` und README beschreiben das Nachladen. Bestehende Instanzen behalten ihren gespeicherten `kpiKontext1`-Text.
+
 ## 1.8.22 - 2026-12-01
 - FIX: DZT-Umkreissuche setzt `con:limit 10000` und prüft vorab `con:totalHits`, um Kreise ab 10.000 Geo-Objekten in nach Mindestabstand sortierte `envelope`-Teilflächen aufzuteilen (Abbruch, sobald die 300 nächstgelegenen Ziele inklusive 5-km-Puffer vor der nächsten Teilfläche liegen). Ohne `con:limit` fehlten in Burladingen (25 km) je Lauf 12–67 der echten 300 nächstgelegenen Ziele; mit `con:limit 10000` lädt die Suche deterministisch die echten 300 nächstgelegenen (gemessen 01.12.2026: 25 km ~8,1 s, 50 km 19,8–25,5 s, 100 km ~44,1 s).
 - DOCS: UI-Hinweis, Paketbeschreibung und README an das stabile Abrufverhalten angepasst.

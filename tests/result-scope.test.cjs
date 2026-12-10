@@ -72,10 +72,10 @@ test("Grundlayout enthält die Hinweisplätze und keine Vollständigkeitsbehaupt
   const markup = state.root.innerHTML;
   assert.match(markup, /id="sw_t-result-scope"/);
   assert.match(markup, /id="sw_t-catalog-scope"/);
-  assert.match(markup, /Die DZT-Abfrage lädt höchstens 300 Datensätze/);
-  assert.match(markup, /die nächstgelegenen Ziele im eingestellten Umkreis/);
+  assert.match(markup, /Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis/);
+  assert.match(markup, /holt „Weitere Ziele laden“ jeweils die nächsten 300/);
   assert.doesNotMatch(markup, /zwischen Abrufen wechseln/);
-  assert.match(markup, /die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis\./);
+  assert.match(markup, /Die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis\./);
   assert.doesNotMatch(markup, /Alle Ausflugsziele im Umkreis/);
   assert.doesNotMatch(markup, /Fotogalerie aller Sehenswürdigkeiten/);
 });
@@ -102,4 +102,72 @@ test("Solange noch geladen wird, behauptet weder Hinweis noch Liste eine leere Q
   c.renderCatalogGrid(state);
   assert.equal(text(state, "catalog-scope"), "Daten werden geladen …");
   assert.doesNotMatch(html(state, "catalog-grid"), /Keine Sehenswürdigkeiten gefunden/);
+});
+
+// 1.8.23: „Weitere Ziele laden“ – sichtbar nur, solange die DZT-Abfrage ihre Grenze erreicht hat.
+test("Grundlayout: Knopf „Weitere Ziele laden“ als delegierte Aktion, anfangs verborgen", () => {
+  const state = makeState(0, 0);
+  c.renderInitialLayout(state);
+  assert.match(state.root.innerHTML,
+    /<button type="button" class="[^"]*" id="sw_t-load-more" data-sw-action="load-more" hidden>Weitere Ziele laden<\/button>/);
+  assert.match(state.root.innerHTML, /id="sw_t-load-more-error" role="alert" hidden><\/p>/);
+});
+
+test("Knopf erscheint nur, solange die Grenze erreicht ist", () => {
+  const state = makeState(300, 300);
+  state.dztMoreAvailable = true;
+  c.updateFilterCounts(state);
+  assert.equal(state.root.querySelector("#sw_t-load-more").hidden, false);
+  state.dztMoreAvailable = false;
+  c.updateFilterCounts(state);
+  assert.equal(state.root.querySelector("#sw_t-load-more").hidden, true);
+});
+
+// Eigener Kontext: die Stubs für loadDztData und isSwActive sollen andere Tests nicht berühren.
+function loadMoreContext() {
+  const m = vm.createContext({ console, window: { location: { href: "https://fixture.test/app/", pathname: "/app/" }, addEventListener: noop },
+    document: { addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null,
+      body: { appendChild: noop, classList: { add: noop, remove: noop, contains: () => false } } } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../app/app.js"), "utf8"), m);
+  m.isSwActive = () => true;
+  return m;
+}
+const rawPoi = (i) => ({ "@id": `https://ex.test/p${i}`, "schema:name": `Ziel ${i}`,
+  "schema:geo": { "schema:latitude": 48.9407 + i * 0.0001, "schema:longitude": 8.4077 }, "schema:address": { "schema:addressLocality": "Ettlingen" } });
+function loadMoreState() {
+  const state = makeState(300, 300);
+  Object.assign(state, { lat: 48.9407, lng: 8.4077, umkreis: 10, dztLimit: 300, dztMoreAvailable: true, catalogMode: false });
+  return state;
+}
+
+test("loadMoreSwPois erhöht die Grenze um 300 und übernimmt die neuen Ziele", async () => {
+  const m = loadMoreContext();
+  let gesehen;
+  m.loadDztData = async (s) => { gesehen = s.dztLimit; return Array.from({ length: 474 }, (_, i) => rawPoi(i)); };
+  const state = loadMoreState();
+  await m.loadMoreSwPois(state);
+  assert.equal(gesehen, 600);
+  assert.equal(state.dztLimit, 600);
+  assert.equal(state.allPois.length, 474);
+  assert.equal(state.dztMoreAvailable, false, "474 < 600: alles im Umkreis geladen");
+  assert.equal(text(state, "result-scope"), "Geladen: 474 · Passend zum Filter: 474.");
+  const knopf = state.root.querySelector("#sw_t-load-more");
+  assert.equal(knopf.hidden, true);
+  assert.equal(knopf.disabled, false);
+  assert.equal(knopf.textContent, "Weitere Ziele laden");
+});
+
+test("loadMoreSwPois: Fehler lässt Bestand und Grenze unverändert und zeigt den Fehler", async () => {
+  const m = loadMoreContext();
+  m.loadDztData = async () => { throw new Error("DZT-Schnittstelle antwortet mit Status HTTP 500"); };
+  const state = loadMoreState();
+  await m.loadMoreSwPois(state);
+  assert.equal(state.dztLimit, 300);
+  assert.equal(state.allPois.length, 300);
+  const fehler = state.root.querySelector("#sw_t-load-more-error");
+  assert.equal(fehler.hidden, false);
+  assert.equal(fehler.textContent, "Weitere Ziele konnten nicht geladen werden: DZT-Schnittstelle antwortet mit Status HTTP 500");
+  const knopf = state.root.querySelector("#sw_t-load-more");
+  assert.equal(knopf.disabled, false);
+  assert.equal(knopf.textContent, "Weitere Ziele laden");
 });
