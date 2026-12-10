@@ -170,3 +170,24 @@ test("Paket und lokale Config: suchgebiet deklariert und gespiegelt", () => {
   assert.equal(f.erforderlich, "ja");
   assert.equal(cfg.suchgebiet, "umkreis");
 });
+
+// Abschlussprüfung, Befund 1: gescheiterte Ortssuche liefert Burladinger Ersatzkoordinaten.
+test("app() im Gemeinde-Modus mit Ersatzkoordinaten: Fehlermeldung statt Gemeinde Burladingen", async () => {
+  const { ctx, abfragen } = netzKontext(() => [binding(G + "BURLADINGEN", "Burladingen")]);
+  let geladen = false, fehler = null;
+  Object.assign(ctx, { resolveCoordinates: async () => ({ lat: 48.2917, lng: 9.1122, source: "fallback" }),
+    registerSwActionHandler: noop, renderInitialLayout: noop, ensureLeafletAndClusterLoaded: async () => {}, hideLoadingOverlay: noop,
+    ensureGlobalOffcanvasSetup: noop, loadDztData: async () => { geladen = true; return []; }, renderErrorMessage: (s, m) => { fehler = m; } });
+  const el = { isConnected: true, innerHTML: "", querySelector: () => null, addEventListener: noop, removeEventListener: noop };
+  await ctx.app({ ort: "Etlingen", suchgebiet: "gemeinde", radiusKm: "10" }, el);
+  assert.equal(abfragen.length, 0, "keine Gemeinde-Abfrage mit Ersatzkoordinaten");
+  assert.equal(geladen, false);
+  assert.equal(fehler, "Zum Ort „Etlingen“ wurde keine Gemeinde gefunden. Bitte Ort oder Koordinaten in der Konfiguration prüfen.");
+});
+
+// Abschlussprüfung, Befund 2: gleichnamige Orte nur über Koordinaten eindeutig.
+test("Hilfetexte: bei gleichnamigen Orten Koordinaten eintragen", () => {
+  for (const feld of ["ort", "suchgebiet"]) {
+    assert.match(pkg["instanz-config"][feld].hilfe, /Bei gleichnamigen Orten Breiten- und Längengrad eintragen\./, feld);
+  }
+});

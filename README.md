@@ -107,7 +107,7 @@ Folgende Parameter werden bei der App-Instanzierung im ODAS konfiguriert:
 | `icon` | App-Icon | allgemein | ja |
 | `bannerTitel` | Titel im schwebenden Top-Banner (leer = Titel + Ort) | allgemein | nein |
 | `bannerUntertitel` | Untertitel im schwebenden Top-Banner | allgemein | nein |
-| `ort` | Gemeindename / Regionsbezeichnung (dient auch zur autom. Koordinaten-Ermittlung) | sonstiges | ja |
+| `ort` | Gemeindename / Regionsbezeichnung (dient auch zur autom. Koordinaten-Ermittlung). Im Suchgebiet `gemeinde` gilt die Gemeinde, in der der Ort bzw. die Koordinaten liegen; scheitert die Ortssuche, zeigt die App eine Fehlermeldung. Bei gleichnamigen Orten Breiten- und Längengrad eintragen | sonstiges | ja |
 | `latitude` | Geografischer Breitengrad (optional, autom. Geocoding via `ort`) | sonstiges | nein |
 | `longitude` | Geografischer Längengrad (optional, autom. Geocoding via `ort`) | sonstiges | nein |
 | `radiusKm` | Suchradius in km als Textfeld: 1 bis 100, Komma erlaubt (z. B. 7,5); kleinere oder größere Werte werden auf 1 bzw. 100 gesetzt, unlesbare auf 25. Gilt nur beim Suchgebiet `umkreis` | sonstiges | ja |

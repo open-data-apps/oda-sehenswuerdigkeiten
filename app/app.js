@@ -922,6 +922,9 @@ function pickSwGemeinde(bindings, ort) {
 }
 
 async function resolveSwGemeinde(state) {
+  const keineGemeinde = () => new Error(`Zum Ort „${state.ort}“ wurde keine Gemeinde gefunden. Bitte Ort oder Koordinaten in der Konfiguration prüfen.`);
+  // Gescheiterte Ortssuche liefert Burladinger Ersatzkoordinaten: nie deren Gemeinde laden.
+  if (state.coordSource === "fallback") throw keineGemeinde();
   const isLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
   const baseEndpoint = resolveSwDztSource(state.config).apiPath;
   const res = await fetchSwDztSparql(baseEndpoint, buildSwGemeindeQuery(state.lat, state.lng), state, isLocalhost);
@@ -930,9 +933,7 @@ async function resolveSwGemeinde(state) {
   const bindings = res.data && res.data.results && Array.isArray(res.data.results.bindings) ? res.data.results.bindings : null;
   if (!bindings) throw new Error("Unbekanntes Antwortformat: SPARQL-Bindings für die Gemeinde erwartet.");
   const gemeinde = pickSwGemeinde(bindings, state.ort);
-  if (!gemeinde) {
-    throw new Error(`Zum Ort „${state.ort}“ wurde keine Gemeinde gefunden. Bitte Ort oder Koordinaten in der Konfiguration prüfen.`);
-  }
+  if (!gemeinde) throw keineGemeinde();
   return gemeinde;
 }
 
