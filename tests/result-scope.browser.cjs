@@ -71,9 +71,13 @@ for (const n of [37, 61, 300]) {
     // 1.8.23: Knopf nur bei ausgeschöpfter Grenze; lokal liefert der Nachlade-Abruf dieselbe Fixture.
     const knopf = page.locator('[id$="-load-more"]');
     assert.equal(await knopf.isVisible(), n >= 300);
+    // 1.9.2: Hinweis zur Abfragegrenze nur zusammen mit dem Knopf.
+    const grenzHinweis = page.locator('[id$="-limit-note"]');
+    assert.equal(await grenzHinweis.isVisible(), n >= 300);
     if (n >= 300) {
       await knopf.click();
       await page.waitForFunction(() => document.querySelector('[id$="-load-more"]').hidden);
+      assert.equal(await grenzHinweis.isVisible(), false, "alles geladen: kein Grenzhinweis");
       assert.equal(await scopeText(page), `Geladen: ${n} · Passend zum Filter: ${n}.`);
     }
     await page.locator('[id$="-catalog-toggle"]').click();
@@ -111,7 +115,8 @@ test("Mobil 390×844: Hinweise erreichbar, Liste/Karte wechselbar, Katalog begre
   assert.equal(await hinweis.isVisible(), true);
   const box = await hinweis.boundingBox();
   assert.ok(box.x >= 0 && box.x + box.width <= 390, `Hinweis ragt aus dem Bild: ${JSON.stringify(box)}`);
-  assert.match(await hinweis.textContent(), /zunächst die 300 nächstgelegenen Ziele/);
+  assert.match(await hinweis.innerText(), /Geladen: 61 · Passend zum Filter: 61\./);
+  assert.doesNotMatch(await hinweis.innerText(), /zunächst die 300/, "61 < 300: kein Grenzhinweis");
   await page.locator('[id$="-mobile-view-toggle"]').click();
   await page.locator('[id$="-catalog-toggle"]').click();
   await page.waitForFunction(() => document.querySelectorAll(".sw-catalog-card").length === 60);

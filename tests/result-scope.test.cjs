@@ -123,6 +123,23 @@ test("Knopf erscheint nur, solange die Grenze erreicht ist", () => {
   assert.equal(state.root.querySelector("#sw_t-load-more").hidden, true);
 });
 
+// 1.9.2: Der Hinweis zur Abfragegrenze ist nur nötig, solange weitere Ziele nachgeladen werden können.
+test("Grundlayout: Hinweis zur Abfragegrenze anfangs verborgen", () => {
+  const state = makeState(0, 0);
+  c.renderInitialLayout(state);
+  assert.match(state.root.innerHTML, /<p class="mb-0" id="sw_t-limit-note" hidden>Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele/);
+});
+
+test("Hinweis zur Abfragegrenze erscheint nur zusammen mit dem Knopf", () => {
+  const state = makeState(300, 300);
+  for (const [poisLoaded, dztMoreAvailable, sichtbar] of [[true, true, true], [true, false, false], [false, true, false]]) {
+    Object.assign(state, { poisLoaded, dztMoreAvailable });
+    c.updateFilterCounts(state);
+    assert.equal(state.root.querySelector("#sw_t-limit-note").hidden, !sichtbar, JSON.stringify({ poisLoaded, dztMoreAvailable }));
+    assert.equal(state.root.querySelector("#sw_t-load-more").hidden, !sichtbar);
+  }
+});
+
 // Eigener Kontext: die Stubs für loadDztData und isSwActive sollen andere Tests nicht berühren.
 function loadMoreContext() {
   const m = vm.createContext({ console, window: { location: { href: "https://fixture.test/app/", pathname: "/app/" }, addEventListener: noop },
@@ -155,6 +172,7 @@ test("loadMoreSwPois erhöht die Grenze um 300 und übernimmt die neuen Ziele", 
   assert.equal(knopf.hidden, true);
   assert.equal(knopf.disabled, false);
   assert.equal(knopf.textContent, "Weitere Ziele laden");
+  assert.equal(state.root.querySelector("#sw_t-limit-note").hidden, true, "alles geladen: kein Grenzhinweis");
 });
 
 test("loadMoreSwPois: Fehler lässt Bestand und Grenze unverändert und zeigt den Fehler", async () => {

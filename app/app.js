@@ -1520,7 +1520,7 @@ function renderInitialLayout(state) {
         <!-- Ergebnisumfang: geladen vs. gefiltert, Grenze der Quellabfrage -->
         <div class="sw-result-scope-note">
           <p class="mb-0" id="${u}-result-scope" aria-live="polite"></p>
-          <p class="mb-0">Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele ${gemeindeModus ? gemeindeText : "im eingestellten Umkreis"} (Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ jeweils die nächsten 300. Die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten ${gemeindeModus ? gemeindeText : "im Umkreis"}.</p>
+          <p class="mb-0" id="${u}-limit-note" hidden>Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele ${gemeindeModus ? gemeindeText : "im eingestellten Umkreis"} (Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ jeweils die nächsten 300. Die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten ${gemeindeModus ? gemeindeText : "im Umkreis"}.</p>
           <button type="button" class="btn btn-sm btn-outline-primary mt-1" id="${u}-load-more" data-sw-action="load-more" hidden>Weitere Ziele laden</button>
           <p class="mb-0 text-danger" id="${u}-load-more-error" role="alert" hidden></p>
         </div>
@@ -2231,8 +2231,12 @@ function updateFilterCounts(state) {
       ? `Geladen: ${scope.loaded} · Passend zum Filter: ${scope.filtered}.`
       : "Daten werden geladen …";
   }
+  // 1.9.2: Knopf und Hinweis zur Abfragegrenze nur, solange weitere Ziele nachgeladen werden können.
+  const mehrVorhanden = state.poisLoaded && state.dztMoreAvailable;
   const loadMoreBtn = state.root.querySelector(`#${u}-load-more`);
-  if (loadMoreBtn) loadMoreBtn.hidden = !(state.poisLoaded && state.dztMoreAvailable);
+  if (loadMoreBtn) loadMoreBtn.hidden = !mehrVorhanden;
+  const limitNote = state.root.querySelector(`#${u}-limit-note`);
+  if (limitNote) limitNote.hidden = !mehrVorhanden;
   if (edgeCount) edgeCount.textContent = countText;
   if (mvtText) {
     const wrapper = state.root.querySelector(`#${u}-wrapper`);

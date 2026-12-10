@@ -4,6 +4,10 @@ Alle wichtigen Änderungen an dieser Open Data App werden in dieser Datei dokume
 
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/) und diese App folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.9.2 - 2026-12-10
+- CHG: Der Cockpit-Hinweis zur Abfragegrenze („Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele … keine vollständige Erfassung …“) erscheint nur noch zusammen mit „Weitere Ziele laden“, also solange die Abfrage ihre Grenze erreicht hat. Sind alle Ziele geladen, steht dort nur „Geladen: … · Passend zum Filter: …“. Geprüft am 10.12.2026 mit echten Daten: Gemeinde Ettlingen 39 Ziele ohne Hinweis, Karlsruhe 300 mit Hinweis und nach dem Nachladen 382 ohne, Ettlingen 7,5 km 179 ohne.
+- DOCS: README nennt die Bedingung für den Hinweis.
+
 ## 1.9.1 - 2026-12-10
 - FIX: Im Suchgebiet `gemeinde` zeigt die App „Gemeinde zu „Ort“ wird ermittelt…“ mit Ladeanzeige, solange sie die Gemeinde bestimmt. Vorher blieb die Fläche dabei bis zu einer Sekunde leer.
 - CHG: Die ermittelte Gemeinde wird für die Browsersitzung gespeichert, getrennt nach Ort, Koordinate und Datenquelle. Ein erneuter Aufruf spart die Gemeinde-Abfrage. Gespeicherte Kennungen werden vor der Verwendung geprüft wie frisch abgefragte; Fehler und die lokale Demo-Antwort werden nicht gespeichert.
