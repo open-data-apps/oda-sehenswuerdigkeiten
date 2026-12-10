@@ -109,7 +109,7 @@ Folgende Parameter werden bei der App-Instanzierung im ODAS konfiguriert:
 | `ort` | Gemeindename / Regionsbezeichnung (dient auch zur autom. Koordinaten-Ermittlung) | sonstiges | ja |
 | `latitude` | Geografischer Breitengrad (optional, autom. Geocoding via `ort`) | sonstiges | nein |
 | `longitude` | Geografischer Längengrad (optional, autom. Geocoding via `ort`) | sonstiges | nein |
-| `radiusKm` | Suchradius in km (5, 10, 25, 50, 100) | sonstiges | ja |
+| `radiusKm` | Suchradius in km als Textfeld: 1 bis 100, Komma erlaubt (z. B. 7,5); kleinere oder größere Werte werden auf 1 bzw. 100 gesetzt, unlesbare auf 25. Gilt nur beim Suchgebiet `umkreis` | sonstiges | ja |
 | `standardFilter` | Initial aktiver Themenfilter | sonstiges | ja |
 | `apiurls` | DZT-SPARQL-Endpunkt (`dztsparql`). Fehlt der Eintrag, ist er leer oder keine gültige URL, gilt der feste Standard `https://proxy.opendatagermany.io/api/ts/v1/kg/sparql`. Bestandsverhalten: verwendet wird der erste Eintrag namens `dztsparql` oder mit „sparql“ in der URL; davon zählt nur der Pfad nach `/api/`, abgefragt wird immer der DZT-Proxy über den Store-Relay. | datenherkunft | nein |
 | `urlDaten` | Verlinkung zur Datensatz-Seite | datenherkunft | ja |

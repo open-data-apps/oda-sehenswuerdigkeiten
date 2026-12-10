@@ -381,17 +381,11 @@
       "label": "Suchumkreis (in km)",
       "category": "sonstiges",
       "format": {
-        "typ": "dropdown",
-        "optionen": [
-          "5",
-          "10",
-          "25",
-          "50",
-          "100"
-        ]
+        "typ": "string",
+        "laenge": 6
       },
       "default": "25",
-      "hilfe": "Radius um das Zentrum, in dem Sehenswürdigkeiten abgefragt und dargestellt werden.",
+      "hilfe": "Umkreis in km, 1 bis 100, Komma erlaubt (z. B. 7,5). Gilt nur beim Suchgebiet umkreis. Kleinere oder größere Werte werden auf 1 bzw. 100 gesetzt, unlesbare Eingaben auf 25.",
       "erforderlich": "ja"
     },
     "standardFilter": {

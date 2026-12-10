@@ -190,6 +190,17 @@ async function ladeGemeindenVerzeichnis(fetchFn) {
   return null;
 }
 
+// 1.9.0: Suchumkreis als freie Eingabe (Komma erlaubt), begrenzt auf 1–100 km; unlesbar → 25.
+function parseSwRadius(wert) {
+  const zahl = parseFloat(String(wert ?? "").trim().replace(",", "."));
+  if (!Number.isFinite(zahl)) return 25;
+  return Math.min(100, Math.max(1, zahl));
+}
+
+function formatSwKm(km) {
+  return String(km).replace(".", ",");
+}
+
 async function resolveCoordinates(ort, configdata = {}, fetchFn = null) {
   // Stufe 1: Explizite Koordinaten in configdata
   const cfgLat = configdata.latitude !== undefined && configdata.latitude !== "" ? parseFloat(configdata.latitude) : NaN;
@@ -375,7 +386,7 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
     lat: null,
     lng: null,
     coordSource: "",
-    umkreis: parseInt(configdata.umkreis || configdata.radiusKm, 10) || 25,
+    umkreis: parseSwRadius(configdata.umkreis || configdata.radiusKm),
     standardFilter: String(configdata.standardFilter || "alle").trim(),
     allPois: [],
     poisLoaded: false,
@@ -1332,7 +1343,7 @@ function renderInitialLayout(state) {
             <img src="assets/odas-app-icon.svg" class="sw-cockpit-logo" alt="Logo" onerror="this.src='favicon.png'">
             <div class="sw-cockpit-title-wrap">
               <h1 class="sw-cockpit-title">${escapeHtml(state.config.titel || "Sehenswürdigkeiten")}</h1>
-              <p class="sw-cockpit-subtitle">${escapeHtml(state.ort)} &bull; ${state.umkreis} km Umkreis</p>
+              <p class="sw-cockpit-subtitle">${escapeHtml(state.ort)} &bull; ${formatSwKm(state.umkreis)} km Umkreis</p>
             </div>
           </div>
           <button id="${u}-cockpit-collapse-btn" class="sw-cockpit-collapse-btn" title="Cockpit einklappen" aria-label="Cockpit einklappen">
@@ -1446,7 +1457,7 @@ function renderInitialLayout(state) {
         <div class="sw-catalog-header">
           <div>
             <h2 class="h4 mb-0 fw-bold" id="${u}-catalog-title">Sehenswürdigkeiten Katalog</h2>
-            <p class="text-muted small mb-0">Geladene Ausflugsziele im Umkreis von ${state.umkreis} km um ${escapeHtml(state.ort)}</p>
+            <p class="text-muted small mb-0">Geladene Ausflugsziele im Umkreis von ${formatSwKm(state.umkreis)} km um ${escapeHtml(state.ort)}</p>
             <p class="text-muted small mb-0" id="${u}-catalog-scope"></p>
           </div>
           <button id="${u}-catalog-back-btn" class="btn btn-outline-primary d-inline-flex align-items-center gap-2">
@@ -2210,7 +2221,7 @@ async function initLeafletMap(state) {
   state.centerMarker.bindPopup(`
     <div class="p-1 text-center">
       <strong>${escapeHtml(state.ort)}</strong><br>
-      <span class="text-muted small">Ausgangspunkt (${state.umkreis} km Umkreis)</span>
+      <span class="text-muted small">Ausgangspunkt (${formatSwKm(state.umkreis)} km Umkreis)</span>
     </div>
   `);
 }
