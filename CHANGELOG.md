@@ -4,6 +4,11 @@ Alle wichtigen Änderungen an dieser Open Data App werden in dieser Datei dokume
 
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/) und diese App folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.9.1 - 2026-12-10
+- FIX: Im Suchgebiet `gemeinde` zeigt die App „Gemeinde zu „Ort“ wird ermittelt…“ mit Ladeanzeige, solange sie die Gemeinde bestimmt. Vorher blieb die Fläche dabei bis zu einer Sekunde leer.
+- CHG: Die ermittelte Gemeinde wird für die Browsersitzung gespeichert, getrennt nach Ort, Koordinate und Datenquelle. Ein erneuter Aufruf spart die Gemeinde-Abfrage. Gespeicherte Kennungen werden vor der Verwendung geprüft wie frisch abgefragte; Fehler und die lokale Demo-Antwort werden nicht gespeichert.
+- TEST: Tests für den Sitzungsspeicher, die Ladeanzeige, den lokalen Demo-Pfad im Gemeinde-Modus, den Leertext „für diese Gemeinde“ und Antworten mit ausschließlich ungültigen Gemeinde-Kennungen.
+
 ## 1.9.0 - 2026-12-10
 - NEU: Suchumkreis frei eingeben statt aus festen Stufen wählen. `radiusKm` ist ein Textfeld für 1 bis 100 km, Komma erlaubt (z. B. 7,5). Kleinere oder größere Werte werden auf 1 bzw. 100 gesetzt, unlesbare Eingaben auf 25; das Cockpit zeigt den genutzten Wert. Gespeicherte Werte bestehender Instanzen bleiben gültig.
 - NEU: Einstellung `suchgebiet` mit `umkreis` (Standard, wie bisher) oder `gemeinde`. Im Gemeinde-Modus bestimmt die App über die Koordinate des Ortes den Gemeindeumriss im DZT und lädt nur die Ziele, die der DZT dieser Gemeinde zuordnet (`schema:containedInPlace`), sortiert nach Entfernung zur Ortsmitte, mit „Weitere Ziele laden“. Ohne Gemeinde zeigt die App eine Fehlermeldung statt Umkreis-Ergebnissen. Gemessen am 10.12.2026: Ettlingen 39 statt 474 Ziele (10 km), Karlsruhe 382.

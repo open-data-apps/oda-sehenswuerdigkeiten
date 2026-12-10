@@ -191,3 +191,85 @@ test("Hilfetexte: bei gleichnamigen Orten Koordinaten eintragen", () => {
     assert.match(pkg["instanz-config"][feld].hilfe, /Bei gleichnamigen Orten Breiten- und Längengrad eintragen\./, feld);
   }
 });
+
+// --- 1.9.1: zurückgestellte Kleinpunkte der Abschlussprüfung 1.9.0 ---
+const KEINE = (ort) => `Zum Ort „${ort}“ wurde keine Gemeinde gefunden. Bitte Ort oder Koordinaten in der Konfiguration prüfen.`;
+const ETT = { ort: "Ettlingen", lat: 48.9407, lng: 8.4077, config: {} };
+
+test("resolveSwGemeinde lokal ohne Relay: Demo-Pfad nutzt den Ortsnamen, nichts gespeichert", async () => {
+  const { ctx, speicher } = netzKontext(() => []);
+  ctx.window.location.hostname = "localhost";
+  ctx.fetch = async () => ({ ok: false, status: 404 });
+  ctx.getLocalDemoPoisFallback = async () => [{ "@id": "demo" }];
+  const state = { ...ETT, suchgebiet: "gemeinde" };
+  state.gemeinde = await ctx.resolveSwGemeinde(state);
+  assert.deepEqual({ ...state.gemeinde }, { id: null, name: "Ettlingen" });
+  assert.equal(ctx.swGebietLabel(state), "Gemeinde Ettlingen");
+  assert.equal(speicher.size, 0);
+});
+
+test("resolveSwGemeinde: nur ungültige IRIs ergeben die Fehlermeldung", async () => {
+  const { ctx } = netzKontext(() => [binding(G + "X> . ?s ?p ?o", "Ettlingen"), binding("https://example.org/x", "Ettlingen")]);
+  await assert.rejects(ctx.resolveSwGemeinde({ ...ETT }), { message: KEINE("Ettlingen") });
+});
+
+test("renderDrawerList: Leertext je Suchgebiet", () => {
+  const liste = { innerHTML: "" };
+  const root = { querySelector: (sel) => (sel === "#sw_t-drawer-list" ? liste : null) };
+  const basis = { uid: "sw_t", root, filteredPois: [], allPois: [], poisLoaded: true, page: 0, pageSize: 10 };
+  c.renderDrawerList({ ...basis, suchgebiet: "gemeinde" });
+  assert.match(liste.innerHTML, /für diese Gemeinde keine Datensätze geliefert/);
+  c.renderDrawerList({ ...basis, suchgebiet: "umkreis" });
+  assert.match(liste.innerHTML, /für diesen Umkreis keine Datensätze geliefert/);
+});
+
+test("resolveSwGemeinde: Ergebnis im Sitzungsspeicher, getrennt nach Ort, Koordinate und Quelle", async () => {
+  const { ctx, abfragen, speicher } = netzKontext(() => [binding(ETTLINGEN, "Ettlingen")]);
+  const erst = await ctx.resolveSwGemeinde({ ...ETT });
+  assert.equal(speicher.size, 1);
+  const zweit = await ctx.resolveSwGemeinde({ ...ETT });
+  assert.equal(abfragen.length, 1, "zweiter Aufruf aus dem Speicher");
+  assert.deepEqual({ ...zweit }, { ...erst });
+  await ctx.resolveSwGemeinde({ ...ETT, lat: 48.95 });
+  await ctx.resolveSwGemeinde({ ...ETT, ort: "Karlsruhe" });
+  await ctx.resolveSwGemeinde({ ...ETT, config: { apiurls: [{ name: "dztsparql", url: "https://proxy.opendatagermany.io/api/ts/v2/kg/sparql" }] } });
+  assert.equal(abfragen.length, 4, "andere Koordinate, anderer Ort, andere Quelle fragen neu");
+});
+
+test("resolveSwGemeinde: ungültiger Speichereintrag wird ignoriert, Fehler nicht gespeichert", async () => {
+  const { ctx, abfragen, speicher } = netzKontext(() => [binding(ETTLINGEN, "Ettlingen")]);
+  await ctx.resolveSwGemeinde({ ...ETT });
+  assert.equal(speicher.size, 1);
+  const [schluessel] = [...speicher.keys()];
+  const kaputt = [JSON.stringify({ id: G + "X> . ?s ?p ?o", name: "Ettlingen" }), JSON.stringify({ id: "https://example.org/x", name: "E" }),
+    JSON.stringify({ id: ETTLINGEN, name: "" }), "kein json"];
+  for (const eintrag of kaputt) {
+    speicher.set(schluessel, eintrag);
+    assert.deepEqual({ ...(await ctx.resolveSwGemeinde({ ...ETT })) }, { id: ETTLINGEN, name: "Ettlingen" }, eintrag);
+  }
+  assert.equal(abfragen.length, 1 + kaputt.length);
+  const leer = netzKontext(() => []);
+  await assert.rejects(leer.ctx.resolveSwGemeinde({ ...ETT }), { message: KEINE("Ettlingen") });
+  assert.equal(leer.speicher.size, 0, "Fehler werden nicht gespeichert");
+});
+
+// app() bis zum ersten Schritt nach der Gemeindesuche; stopp() beendet den Lauf über den Fehlerzweig.
+async function appBisGemeinde(configdata) {
+  const { ctx } = netzKontext(() => []);
+  const el = { isConnected: true, innerHTML: "", querySelector: () => null, addEventListener: noop, removeEventListener: noop };
+  const stand = {};
+  const stopp = (name) => () => { stand[name] = el.innerHTML; throw new Error("stopp"); };
+  Object.assign(ctx, { resolveCoordinates: async () => ({ lat: 48.9407, lng: 8.4077, source: "config" }),
+    resolveSwGemeinde: async () => stopp("gemeinde")(), registerSwActionHandler: stopp("layout"),
+    hideLoadingOverlay: noop, ensureGlobalOffcanvasSetup: noop, renderErrorMessage: noop });
+  await ctx.app(configdata, el);
+  return stand;
+}
+
+test("app() im Gemeinde-Modus: Ladeanzeige, solange die Gemeinde ermittelt wird", async () => {
+  const { gemeinde } = await appBisGemeinde({ ort: "Ettlingen<b>", suchgebiet: "gemeinde" });
+  assert.match(gemeinde, /role="status"/);
+  assert.match(gemeinde, /Gemeinde zu „Ettlingen&lt;b&gt;“ wird ermittelt…/);
+  const { layout } = await appBisGemeinde({ ort: "Ettlingen", suchgebiet: "umkreis" });
+  assert.equal(layout, "", "Umkreis-Modus unverändert");
+});

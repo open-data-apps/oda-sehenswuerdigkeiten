@@ -449,6 +449,12 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
     // 1.9.0: Im Suchgebiet „gemeinde“ zuerst die Gemeinde bestimmen, in der der Ort liegt.
     // Ohne Gemeinde bricht die App mit Fehlermeldung ab (kein stiller Rückfall auf den Umkreis).
     if (state.suchgebiet === "gemeinde") {
+      // 1.9.1: Ladeanzeige, bis die Gemeinde feststeht (das Layout braucht ihren Namen).
+      root.innerHTML = `
+        <div class="text-center py-5 text-muted">
+          <div class="spinner-border spinner-border-sm text-primary mb-2" role="status"></div>
+          <div>Gemeinde zu „${escapeHtml(state.ort)}“ wird ermittelt…</div>
+        </div>`;
       state.gemeinde = await resolveSwGemeinde(state);
       if (!isSwActive(state)) return "";
     }
@@ -886,6 +892,13 @@ async function fetchSwDztSparql(baseEndpoint, query, state, isLocalhost) {
   return { data };
 }
 
+const SW_GEMEINDE_PREFIX = "https://germany.travel/gemeindeumriss/";
+
+// Gemeinde-IRIs werden in die Zielabfrage eingesetzt: nur Präfix plus Kennung aus Buchstaben und Ziffern.
+function isSwGemeindeId(id) {
+  return typeof id === "string" && id.startsWith(SW_GEMEINDE_PREFIX) && /^[A-Za-z0-9]+$/.test(id.slice(SW_GEMEINDE_PREFIX.length));
+}
+
 // 1.9.0: Gemeindeumriss (BKG, im DZT als schema:City), in dem der Punkt liegt.
 function buildSwGemeindeQuery(lat, lng) {
   const punkt = JSON.stringify({ query: { geo_shape: { geometry: { shape: { type: "point", coordinates: [lng, lat] }, relation: "intersects" } } } });
@@ -906,15 +919,12 @@ SELECT ?g ?name WHERE {
 }`;
 }
 
-const SW_GEMEINDE_PREFIX = "https://germany.travel/gemeindeumriss/";
-
 // Nur gültige Gemeinde-IRIs (sie werden in die Zielabfrage eingesetzt). Liegt der Punkt auf
 // einer Grenze, gewinnt die Gemeinde mit dem Namen des Ortes, sonst die kleinste Kennung.
 function pickSwGemeinde(bindings, ort) {
-  const gueltig = /^https:\/\/germany\.travel\/gemeindeumriss\/[A-Za-z0-9]+$/;
   const kandidaten = (bindings || [])
     .map((b) => ({ id: String((b.g && b.g.value) || ""), name: String((b.name && b.name.value) || "").trim() }))
-    .filter((k) => gueltig.test(k.id) && k.name)
+    .filter((k) => isSwGemeindeId(k.id) && k.name)
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (kandidaten.length === 0) return null;
   const gesucht = String(ort || "").trim().toLowerCase();
@@ -927,6 +937,14 @@ async function resolveSwGemeinde(state) {
   if (state.coordSource === "fallback") throw keineGemeinde();
   const isLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
   const baseEndpoint = resolveSwDztSource(state.config).apiPath;
+  // 1.9.1: Ergebnis je Koordinate, Ort und Quelle im Sitzungsspeicher (nicht die lokale Demo-Antwort, keine Fehler).
+  const cacheKey = `sw_gemeinde_v1_${state.lat}_${state.lng}_${encodeURIComponent(String(state.ort).toLowerCase())}_${encodeURIComponent(baseEndpoint)}`;
+  try {
+    const gespeichert = JSON.parse(sessionStorage.getItem(cacheKey));
+    if (gespeichert && isSwGemeindeId(gespeichert.id) && typeof gespeichert.name === "string" && gespeichert.name.trim()) {
+      return { id: gespeichert.id, name: gespeichert.name };
+    }
+  } catch (_) {}
   const res = await fetchSwDztSparql(baseEndpoint, buildSwGemeindeQuery(state.lat, state.lng), state, isLocalhost);
   // Lokal ohne Relay: Demo-Daten, Gemeindename aus der Konfiguration.
   if (res.fallback) return { id: null, name: state.ort };
@@ -934,6 +952,7 @@ async function resolveSwGemeinde(state) {
   if (!bindings) throw new Error("Unbekanntes Antwortformat: SPARQL-Bindings für die Gemeinde erwartet.");
   const gemeinde = pickSwGemeinde(bindings, state.ort);
   if (!gemeinde) throw keineGemeinde();
+  try { sessionStorage.setItem(cacheKey, JSON.stringify(gemeinde)); } catch (_) {}
   return gemeinde;
 }
 

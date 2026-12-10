@@ -158,7 +158,7 @@ Bei direkten Abrufen erhalten diese Anbieter insbesondere die **IP-Adresse** und
 | `tests/result-scope.test.cjs` | Ergebnisumfang: geladen, gefiltert, im Katalog angezeigt (höchstens 60); Knopf „Weitere Ziele laden“ |
 | `tests/source-config.test.cjs` | Wirksame DZT-Quelle in Abruf und Fehleranzeige; Konsistenz von Paket, lokaler Config und README |
 | `tests/text-format.test.cjs` | Darstellung der DZT-Beschreibungen (Fettdruck statt Markdown-Sternchen, Markdown-Links nur mit http(s), HTML escaped) |
-| `tests/suchgebiet.test.cjs` | Freier Suchumkreis (Grenzen 1–100 km, Komma, Ersatzwert 25), Suchgebiet `gemeinde`: Gemeindebestimmung, Abfrage über `containedInPlace`, Fehlermeldung ohne Gemeinde, Cache je Suchgebiet, Texte je Modus |
+| `tests/suchgebiet.test.cjs` | Freier Suchumkreis (Grenzen 1–100 km, Komma, Ersatzwert 25), Suchgebiet `gemeinde`: Gemeindebestimmung, Abfrage über `containedInPlace`, Fehlermeldung ohne Gemeinde, Gemeinde im Sitzungsspeicher, Ladeanzeige, lokaler Demo-Pfad, Cache je Suchgebiet, Texte je Modus |
 | `tests/radius-meta.test.cjs` | Umkreisgrenze (kein Ziel jenseits des Radius), Meta-Zeile ohne Ortsname |
 | `tests/weather-type.test.cjs` | Wetter-Einstufung (Indoor/Outdoor/unklar) und Abzeichen der ausgelieferten `app/app.js` |
 | `tests/menu-motion.browser.cjs` | Browserprüfung der Menütransition (separat, Playwright) |
