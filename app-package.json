@@ -352,7 +352,7 @@
         "laenge": 120
       },
       "default": "Burladingen",
-      "hilfe": "Name der Gemeinde oder Stadt (z. B. Burladingen, Tübingen, Balingen). Die Koordinaten werden anhand dieses Namens automatisch ermittelt.",
+      "hilfe": "Name der Gemeinde oder Stadt (z. B. Burladingen, Tübingen, Balingen). Die Koordinaten werden anhand dieses Namens automatisch ermittelt. Im Suchgebiet gemeinde gilt die Gemeinde, in der dieser Ort bzw. die eingetragenen Koordinaten liegen.",
       "erforderlich": "ja"
     },
     "latitude": {
@@ -386,6 +386,20 @@
       },
       "default": "25",
       "hilfe": "Umkreis in km, 1 bis 100, Komma erlaubt (z. B. 7,5). Gilt nur beim Suchgebiet umkreis. Kleinere oder größere Werte werden auf 1 bzw. 100 gesetzt, unlesbare Eingaben auf 25.",
+      "erforderlich": "ja"
+    },
+    "suchgebiet": {
+      "label": "Suchgebiet",
+      "category": "sonstiges",
+      "format": {
+        "typ": "dropdown",
+        "optionen": [
+          "umkreis",
+          "gemeinde"
+        ]
+      },
+      "default": "umkreis",
+      "hilfe": "umkreis: Ziele im Umkreis um den Ort (Feld Suchumkreis). gemeinde: nur Ziele der Gemeinde, in der der Ort bzw. die eingetragenen Koordinaten liegen; der Suchumkreis wird dann nicht verwendet.",
       "erforderlich": "ja"
     },
     "standardFilter": {

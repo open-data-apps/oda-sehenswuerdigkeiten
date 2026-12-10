@@ -201,6 +201,18 @@ function formatSwKm(km) {
   return String(km).replace(".", ",");
 }
 
+// Nur der Wert „gemeinde“ schaltet um; fehlende oder unbekannte Werte bleiben beim Umkreis.
+function parseSwSuchgebiet(wert) {
+  return String(wert ?? "").trim().toLowerCase() === "gemeinde" ? "gemeinde" : "umkreis";
+}
+
+// Kurzbezeichnung des Suchgebiets (unescaped), z. B. „7,5 km Umkreis“ oder „Gemeinde Ettlingen“.
+function swGebietLabel(state) {
+  return state.suchgebiet === "gemeinde" && state.gemeinde
+    ? `Gemeinde ${state.gemeinde.name}`
+    : `${formatSwKm(state.umkreis)} km Umkreis`;
+}
+
 async function resolveCoordinates(ort, configdata = {}, fetchFn = null) {
   // Stufe 1: Explizite Koordinaten in configdata
   const cfgLat = configdata.latitude !== undefined && configdata.latitude !== "" ? parseFloat(configdata.latitude) : NaN;
@@ -387,6 +399,9 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
     lng: null,
     coordSource: "",
     umkreis: parseSwRadius(configdata.umkreis || configdata.radiusKm),
+    // 1.9.0: Suchgebiet „umkreis“ (Standard) oder „gemeinde“ (DZT-Gemeindezuordnung).
+    suchgebiet: parseSwSuchgebiet(configdata.suchgebiet),
+    gemeinde: null,
     standardFilter: String(configdata.standardFilter || "alle").trim(),
     allPois: [],
     poisLoaded: false,
@@ -431,6 +446,13 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
     state.lng = coords.lng;
     state.coordSource = coords.source;
 
+    // 1.9.0: Im Suchgebiet „gemeinde“ zuerst die Gemeinde bestimmen, in der der Ort liegt.
+    // Ohne Gemeinde bricht die App mit Fehlermeldung ab (kein stiller Rückfall auf den Umkreis).
+    if (state.suchgebiet === "gemeinde") {
+      state.gemeinde = await resolveSwGemeinde(state);
+      if (!isSwActive(state)) return "";
+    }
+
     // Delegierte Detail-/Fokus-Aktionen registrieren (keine Inline-JS-Senken)
     registerSwActionHandler(root, state);
     renderInitialLayout(state);
@@ -469,9 +491,10 @@ async function app(configdata = {}, enclosingHtmlDivElement) {
   }
 }
 
-// Normalisieren, auf den Umkreis begrenzen und nach Distanz sortieren.
+// Normalisieren, auf den Umkreis begrenzen (nicht im Suchgebiet „gemeinde“) und nach Distanz sortieren.
 function setSwPois(state, rawPois) {
-  state.allPois = rawPois.map(p => normalizeDztPoi(p, state.lat, state.lng)).filter((p) => p && (p.distanceKm == null || p.distanceKm <= state.umkreis));
+  const imUmkreis = (p) => state.suchgebiet === "gemeinde" || p.distanceKm == null || p.distanceKm <= state.umkreis;
+  state.allPois = rawPois.map(p => normalizeDztPoi(p, state.lat, state.lng)).filter((p) => p && imUmkreis(p));
   state.allPois.sort((a, b) => (a.distanceKm ?? 999) - (b.distanceKm ?? 999));
   // Volle Grenze erreicht: Es kann weitere Treffer im Umkreis geben.
   state.dztMoreAvailable = rawPois.length >= state.dztLimit;
@@ -699,13 +722,14 @@ function buildSwGeoQuery(lat, lng, radiusKm, box = null) {
   return JSON.stringify({ query });
 }
 
-function buildDztSparqlQuery(lat, lng, radiusKm, geoQuery = null, limit = 300) {
+function buildDztSparqlQuery(lat, lng, radiusKm, geoQuery = null, limit = 300, gemeindeId = null) {
   let geoFilter = "";
   const numLat = parseFloat(lat);
   const numLng = parseFloat(lng);
   const radius = parseFloat(radiusKm) || 25;
+  const hatKoordinaten = !isNaN(numLat) && !isNaN(numLng) && numLat !== 0 && numLng !== 0;
 
-  if (!isNaN(numLat) && !isNaN(numLng) && numLat !== 0 && numLng !== 0) {
+  if (!gemeindeId && hatKoordinaten) {
     const geoShapeJson = geoQuery || buildSwGeoQuery(numLat, numLng, radius);
     geoFilter = `
   ?search a inst:dzt-geo-shapes ;
@@ -742,15 +766,19 @@ function buildDztSparqlQuery(lat, lng, radiusKm, geoQuery = null, limit = 300) {
   // R2-014: Mit Umkreis die Umkreissuche zuerst als Unterabfrage auswerten und erst
   // danach die Typen der gefundenen Objekte prüfen. Als direkter Join prüfte der
   // Triplestore die Typen landesweit (DZT-Endpunkt ~12 s statt ~4 s).
-  const typAuswahl = geoFilter
-    ? `\n  { SELECT DISTINCT ?s WHERE {${geoFilter}\n  } }\n  ?s a ?targetType .\n  FILTER(?targetType IN (${zielTypen.join(", ")}))`
+  // 1.9.0: Im Suchgebiet „gemeinde“ ersetzt die DZT-Gemeindezuordnung die Umkreissuche.
+  const typFilter = `\n  ?s a ?targetType .\n  FILTER(?targetType IN (${zielTypen.join(", ")}))`;
+  const typAuswahl = gemeindeId
+    ? `\n  ?s schema:containedInPlace <${gemeindeId}> .${typFilter}`
+    : geoFilter
+    ? `\n  { SELECT DISTINCT ?s WHERE {${geoFilter}\n  } }${typFilter}`
     : `\n  VALUES ?targetType {\n${zielTypen.map((t) => "    " + t).join("\n")}\n  }\n  ?s a ?targetType .`;
   // 1.8.10: Mit Umkreis die nächstgelegenen Treffer zuerst (Abstandsquadrat mit Breitenkorrektur).
   // 1.8.11: COALESCE(…, 1e9) setzt fehlende und nicht numerische Koordinaten ans Ende – ein
   // Ausdrucksfehler im ORDER BY sortiert in SPARQL sonst vor alle Zahlen.
   // 1.8.22: con:limit 10000 und Teilflächen-Aufteilung verhindern schwankende Teilmengen.
   const breitenFaktor = (Math.cos((numLat * Math.PI) / 180) ** 2).toFixed(4);
-  const sortierung = geoFilter
+  const sortierung = geoFilter || (gemeindeId && hatKoordinaten)
     ? `\nORDER BY ASC(COALESCE((xsd:double(?lat) - ${numLat}) * (xsd:double(?lat) - ${numLat}) + (xsd:double(?lng) - ${numLng}) * (xsd:double(?lng) - ${numLng}) * ${breitenFaktor}, 1e9))`
     : "";
 
@@ -856,6 +884,56 @@ async function fetchSwDztSparql(baseEndpoint, query, state, isLocalhost) {
   const data = await response.json();
   if (data && data.success === false) throw new Error("Unbekanntes Antwortformat: Die Quelle meldet einen API-Fehler.");
   return { data };
+}
+
+// 1.9.0: Gemeindeumriss (BKG, im DZT als schema:City), in dem der Punkt liegt.
+function buildSwGemeindeQuery(lat, lng) {
+  const punkt = JSON.stringify({ query: { geo_shape: { geometry: { shape: { type: "point", coordinates: [lng, lat] }, relation: "intersects" } } } });
+  return `PREFIX inst: <http://www.ontotext.com/connectors/elasticsearch/instance#>
+PREFIX con: <http://www.ontotext.com/connectors/elasticsearch#>
+PREFIX schema: <https://schema.org/>
+
+SELECT ?g ?name WHERE {
+  { SELECT DISTINCT ?g WHERE {
+    ?search a inst:dzt-geo-shapes ;
+      con:query ${JSON.stringify(punkt)} ;
+      con:limit 10000 ;
+      con:entities ?g .
+  } }
+  ?g a schema:City ;
+    schema:name ?name .
+  FILTER(STRSTARTS(STR(?g), "${SW_GEMEINDE_PREFIX}"))
+}`;
+}
+
+const SW_GEMEINDE_PREFIX = "https://germany.travel/gemeindeumriss/";
+
+// Nur gültige Gemeinde-IRIs (sie werden in die Zielabfrage eingesetzt). Liegt der Punkt auf
+// einer Grenze, gewinnt die Gemeinde mit dem Namen des Ortes, sonst die kleinste Kennung.
+function pickSwGemeinde(bindings, ort) {
+  const gueltig = /^https:\/\/germany\.travel\/gemeindeumriss\/[A-Za-z0-9]+$/;
+  const kandidaten = (bindings || [])
+    .map((b) => ({ id: String((b.g && b.g.value) || ""), name: String((b.name && b.name.value) || "").trim() }))
+    .filter((k) => gueltig.test(k.id) && k.name)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  if (kandidaten.length === 0) return null;
+  const gesucht = String(ort || "").trim().toLowerCase();
+  return kandidaten.find((k) => k.name.toLowerCase() === gesucht) || kandidaten[0];
+}
+
+async function resolveSwGemeinde(state) {
+  const isLocalhost = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+  const baseEndpoint = resolveSwDztSource(state.config).apiPath;
+  const res = await fetchSwDztSparql(baseEndpoint, buildSwGemeindeQuery(state.lat, state.lng), state, isLocalhost);
+  // Lokal ohne Relay: Demo-Daten, Gemeindename aus der Konfiguration.
+  if (res.fallback) return { id: null, name: state.ort };
+  const bindings = res.data && res.data.results && Array.isArray(res.data.results.bindings) ? res.data.results.bindings : null;
+  if (!bindings) throw new Error("Unbekanntes Antwortformat: SPARQL-Bindings für die Gemeinde erwartet.");
+  const gemeinde = pickSwGemeinde(bindings, state.ort);
+  if (!gemeinde) {
+    throw new Error(`Zum Ort „${state.ort}“ wurde keine Gemeinde gefunden. Bitte Ort oder Koordinaten in der Konfiguration prüfen.`);
+  }
+  return gemeinde;
 }
 
 function extractSwPoisFromResponse(data) {
@@ -967,7 +1045,9 @@ async function loadDztData(state) {
   // SessionStorage-Cache prüfen (beschleunigt Kaltstart & Reloads auf Mobile und Desktop drastisch)
   // F-114: Auch der Daten-Cache ist an die konfigurierte Quelle gebunden.
   const limit = state.dztLimit;
-  const cacheKey = `sw_dzt_cache_v3_${state.lat.toFixed(4)}_${state.lng.toFixed(4)}_${state.umkreis}_${limit}_${encodeURIComponent(JSON.stringify(state.config.apiurls || []))}`;
+  const gemeindeId = state.suchgebiet === "gemeinde" && state.gemeinde ? state.gemeinde.id : null;
+  const gebiet = gemeindeId ? `gemeinde_${gemeindeId.slice(SW_GEMEINDE_PREFIX.length)}` : state.umkreis;
+  const cacheKey = `sw_dzt_cache_v3_${state.lat.toFixed(4)}_${state.lng.toFixed(4)}_${gebiet}_${limit}_${encodeURIComponent(JSON.stringify(state.config.apiurls || []))}`;
   try {
     const cachedEntry = sessionStorage.getItem(cacheKey);
     if (cachedEntry) {
@@ -991,7 +1071,13 @@ async function loadDztData(state) {
 
   try {
     let resultPois = [];
-    if (!hasCoords) {
+    if (gemeindeId) {
+      // 1.9.0: Eine Abfrage über die Gemeindezuordnung, sortiert nach Entfernung zur Ortsmitte.
+      const query = buildDztSparqlQuery(numLat, numLng, radius, null, limit, gemeindeId);
+      const res = await fetchSwDztSparql(baseEndpoint, query, state, isLocalhost);
+      if (res.fallback) return res.fallback;
+      resultPois = extractSwPoisFromResponse(res.data);
+    } else if (!hasCoords) {
       const query = buildDztSparqlQuery(state.lat, state.lng, state.umkreis, null, limit);
       const res = await fetchSwDztSparql(baseEndpoint, query, state, isLocalhost);
       if (res.fallback) return res.fallback;
@@ -1307,6 +1393,8 @@ function createSvgPin(type, isKids, weatherType, isOutlet, isCulinary) {
 
 function renderInitialLayout(state) {
   const u = state.uid;
+  const gemeindeModus = state.suchgebiet === "gemeinde" && !!state.gemeinde;
+  const gemeindeText = gemeindeModus ? `in der Gemeinde ${escapeHtml(state.gemeinde.name)}` : "";
   state.root.innerHTML = `
     <div class="sw-fullscreen-wrapper" id="${u}-wrapper">
       <!-- 1. Full-Bleed Map Canvas -->
@@ -1343,7 +1431,7 @@ function renderInitialLayout(state) {
             <img src="assets/odas-app-icon.svg" class="sw-cockpit-logo" alt="Logo" onerror="this.src='favicon.png'">
             <div class="sw-cockpit-title-wrap">
               <h1 class="sw-cockpit-title">${escapeHtml(state.config.titel || "Sehenswürdigkeiten")}</h1>
-              <p class="sw-cockpit-subtitle">${escapeHtml(state.ort)} &bull; ${formatSwKm(state.umkreis)} km Umkreis</p>
+              <p class="sw-cockpit-subtitle">${gemeindeModus ? "" : `${escapeHtml(state.ort)} &bull; `}${escapeHtml(swGebietLabel(state))}</p>
             </div>
           </div>
           <button id="${u}-cockpit-collapse-btn" class="sw-cockpit-collapse-btn" title="Cockpit einklappen" aria-label="Cockpit einklappen">
@@ -1412,7 +1500,7 @@ function renderInitialLayout(state) {
         <!-- Ergebnisumfang: geladen vs. gefiltert, Grenze der Quellabfrage -->
         <div class="sw-result-scope-note">
           <p class="mb-0" id="${u}-result-scope" aria-live="polite"></p>
-          <p class="mb-0">Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis (Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ jeweils die nächsten 300. Die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis.</p>
+          <p class="mb-0">Die DZT-Abfrage lädt zunächst die 300 nächstgelegenen Ziele ${gemeindeModus ? gemeindeText : "im eingestellten Umkreis"} (Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ jeweils die nächsten 300. Die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten ${gemeindeModus ? gemeindeText : "im Umkreis"}.</p>
           <button type="button" class="btn btn-sm btn-outline-primary mt-1" id="${u}-load-more" data-sw-action="load-more" hidden>Weitere Ziele laden</button>
           <p class="mb-0 text-danger" id="${u}-load-more-error" role="alert" hidden></p>
         </div>
@@ -1457,7 +1545,7 @@ function renderInitialLayout(state) {
         <div class="sw-catalog-header">
           <div>
             <h2 class="h4 mb-0 fw-bold" id="${u}-catalog-title">Sehenswürdigkeiten Katalog</h2>
-            <p class="text-muted small mb-0">Geladene Ausflugsziele im Umkreis von ${formatSwKm(state.umkreis)} km um ${escapeHtml(state.ort)}</p>
+            <p class="text-muted small mb-0">Geladene Ausflugsziele ${gemeindeModus ? gemeindeText : `im Umkreis von ${formatSwKm(state.umkreis)} km um ${escapeHtml(state.ort)}`}</p>
             <p class="text-muted small mb-0" id="${u}-catalog-scope"></p>
           </div>
           <button id="${u}-catalog-back-btn" class="btn btn-outline-primary d-inline-flex align-items-center gap-2">
@@ -2221,7 +2309,7 @@ async function initLeafletMap(state) {
   state.centerMarker.bindPopup(`
     <div class="p-1 text-center">
       <strong>${escapeHtml(state.ort)}</strong><br>
-      <span class="text-muted small">Ausgangspunkt (${formatSwKm(state.umkreis)} km Umkreis)</span>
+      <span class="text-muted small">Ausgangspunkt (${escapeHtml(swGebietLabel(state))})</span>
     </div>
   `);
 }
@@ -2336,7 +2424,7 @@ function renderDrawerList(state) {
     listEl.innerHTML = state.allPois.length === 0 ? `
       <div class="text-center py-5 text-muted">
         <div class="h5 mb-2">Keine Sehenswürdigkeiten geladen</div>
-        <p class="small mb-0">Die DZT-Abfrage hat für diesen Umkreis keine Datensätze geliefert.</p>
+        <p class="small mb-0">Die DZT-Abfrage hat für ${state.suchgebiet === "gemeinde" ? "diese Gemeinde" : "diesen Umkreis"} keine Datensätze geliefert.</p>
       </div>
     ` : `
       <div class="text-center py-5 text-muted">

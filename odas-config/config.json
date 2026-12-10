@@ -77,5 +77,6 @@
       "url": "https://proxy.opendatagermany.io/api/ts/v1/kg/sparql"
     }
   ],
-  "radiusKm": "25"
+  "radiusKm": "25",
+  "suchgebiet": "umkreis"
 }
