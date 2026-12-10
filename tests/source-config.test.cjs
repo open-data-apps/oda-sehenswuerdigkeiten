@@ -112,3 +112,14 @@ test("Sitzungs-Cache der sortierten Abfrage ist von der alten, unsortierten getr
   try { await fetchZiel([{ name: "dztsparql", url: STANDARD }]); } finally { c.sessionStorage = original; }
   assert.ok(keys.length > 0 && keys.every((k) => k.startsWith("sw_dzt_cache_v3_")), keys.join(", "));
 });
+
+// 1.9.0: Suchgebiet umkreis/gemeinde (Design 2026-12-10).
+test("Paket, lokale Config und README beschreiben beide Suchgebiete", () => {
+  for (const [name, t] of [["Paket", paketText], ["lokal", lokalText], ["README", readme]]) {
+    assert.match(t, /Suchgebiet/, name);
+    assert.match(t, /Gemeinde/, name);
+    assert.match(t, /containedInPlace/, name);
+  }
+  for (const t of [pkg["instanz-config"].kpiKontext1.default, cfg.kpiKontext1]) assert.match(t, /im ausgewählten Suchgebiet/);
+  assert.match(readme, /^\| `suchgebiet` \|/m);
+});

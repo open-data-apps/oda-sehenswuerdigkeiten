@@ -4,6 +4,11 @@ Alle wichtigen Änderungen an dieser Open Data App werden in dieser Datei dokume
 
 Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/) und diese App folgt [Semantic Versioning](https://semver.org/lang/de/).
 
+## 1.9.0 - 2026-12-10
+- NEU: Suchumkreis frei eingeben statt aus festen Stufen wählen. `radiusKm` ist ein Textfeld für 1 bis 100 km, Komma erlaubt (z. B. 7,5). Kleinere oder größere Werte werden auf 1 bzw. 100 gesetzt, unlesbare Eingaben auf 25; das Cockpit zeigt den genutzten Wert. Gespeicherte Werte bestehender Instanzen bleiben gültig.
+- NEU: Einstellung `suchgebiet` mit `umkreis` (Standard, wie bisher) oder `gemeinde`. Im Gemeinde-Modus bestimmt die App über die Koordinate des Ortes den Gemeindeumriss im DZT und lädt nur die Ziele, die der DZT dieser Gemeinde zuordnet (`schema:containedInPlace`), sortiert nach Entfernung zur Ortsmitte, mit „Weitere Ziele laden“. Ohne Gemeinde zeigt die App eine Fehlermeldung statt Umkreis-Ergebnissen. Gemessen am 10.12.2026: Ettlingen 39 statt 474 Ziele (10 km), Karlsruhe 382.
+- DOCS: Paketbeschreibung, Standardtext für `kpiKontext1` („im ausgewählten Suchgebiet“), Hilfetexte und README beschreiben beide Suchgebiete. Bestehende Instanzen behalten ihren gespeicherten `kpiKontext1`-Text.
+
 ## 1.8.23 - 2026-12-10
 - NEU: Knopf „Weitere Ziele laden“ im Cockpit. Er erscheint, solange die DZT-Abfrage ihre Grenze voll ausschöpft, erhöht die Grenze um 300 und fragt neu ab, bis alle Ziele im Umkreis geladen sind. Vorher endete die Anzeige fest bei 300 Zielen (z. B. Ettlingen, 10 km: 300 von 474 Zielen, Schluss nach rund 7,8 km). Die Abfragedauer hängt nicht von der Grenze ab (gemessen 10.12.2026, Ettlingen 10 km ~4,4 s, 25 km ~10 s bei `LIMIT` 300 bis 1.200). Schlägt das Nachladen fehl, bleiben die geladenen Ziele erhalten und der Fehler wird angezeigt.
 - DOCS: Cockpit-Hinweis, Paketbeschreibung, Standardtext für `kpiKontext1` und README beschreiben das Nachladen. Bestehende Instanzen behalten ihren gespeicherten `kpiKontext1`-Text.

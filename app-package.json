@@ -3,7 +3,7 @@
   "app-entwickler-name": "ondics-gmbh",
   "name-in-url": "sehenswuerdigkeiten",
   "name": "Sehenswürdigkeiten",
-  "app-version": "1.8.23",
+  "app-version": "1.9.0",
   "app-package-version": "2",
   "odas-app-icon": "assets/odas-app-icon.svg",
   "app-icon": "assets/odas-app-icon.svg",
@@ -24,7 +24,7 @@
     "",
     "## Methodik",
     "",
-    "Die App fragt beim Aufruf über das ODAS-Relay die SPARQL-Schnittstelle des DZT Knowledge Graph ab: touristische Ziele wie Sehenswürdigkeiten, Baudenkmäler, Burgen, Schlösser, Museen, Spielplätze, Naturziele, Outlets und Genussorte im eingestellten Umkreis um den Ort. Die Abfrage lädt zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis (mit `con:limit 10000` und Teilflächen-Aufteilung ab 10.000 Geo-Objekten; Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ im Cockpit jeweils die nächsten 300; die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis. Die Liste zeigt die passenden Treffer seitenweise, der Foto-Katalog höchstens 60 Karten. Filter und Suche wirken auf die geladene Auswahl; Cockpit und Katalog nennen, wie viele Ziele geladen, passend zum Filter und angezeigt sind.",
+    "Die App fragt beim Aufruf über das ODAS-Relay die SPARQL-Schnittstelle des DZT Knowledge Graph ab: touristische Ziele wie Sehenswürdigkeiten, Baudenkmäler, Burgen, Schlösser, Museen, Spielplätze, Naturziele, Outlets und Genussorte im eingestellten Suchgebiet. Das Suchgebiet ist entweder ein Umkreis um den Ort (1 bis 100 km) oder die Gemeinde, in der der Ort liegt. Für die Gemeinde bestimmt die App über die Koordinate des Ortes den amtlichen Gemeindeumriss (BKG) und lädt die Ziele, die der DZT dieser Gemeinde zuordnet (`schema:containedInPlace`); Ziele ohne diese Zuordnung erscheinen dort nicht. Die Abfrage lädt zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis bzw. in der Gemeinde (im Umkreis mit `con:limit 10000` und Teilflächen-Aufteilung ab 10.000 Geo-Objekten; Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ im Cockpit jeweils die nächsten 300; die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Suchgebiet. Die Liste zeigt die passenden Treffer seitenweise, der Foto-Katalog höchstens 60 Karten. Filter und Suche wirken auf die geladene Auswahl; Cockpit und Katalog nennen, wie viele Ziele geladen, passend zum Filter und angezeigt sind.",
     "",
     "## Datenquelle",
     "",
@@ -177,7 +177,7 @@
         "",
         "## Methodik",
         "",
-        "Die App fragt beim Aufruf über das ODAS-Relay die SPARQL-Schnittstelle des DZT Knowledge Graph ab: touristische Ziele wie Sehenswürdigkeiten, Baudenkmäler, Burgen, Schlösser, Museen, Spielplätze, Naturziele, Outlets und Genussorte im eingestellten Umkreis um den Ort. Die Abfrage lädt zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis (mit `con:limit 10000` und Teilflächen-Aufteilung ab 10.000 Geo-Objekten; Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ im Cockpit jeweils die nächsten 300; die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Umkreis. Die Liste zeigt die passenden Treffer seitenweise, der Foto-Katalog höchstens 60 Karten. Filter und Suche wirken auf die geladene Auswahl; Cockpit und Katalog nennen, wie viele Ziele geladen, passend zum Filter und angezeigt sind.",
+        "Die App fragt beim Aufruf über das ODAS-Relay die SPARQL-Schnittstelle des DZT Knowledge Graph ab: touristische Ziele wie Sehenswürdigkeiten, Baudenkmäler, Burgen, Schlösser, Museen, Spielplätze, Naturziele, Outlets und Genussorte im eingestellten Suchgebiet. Das Suchgebiet ist entweder ein Umkreis um den Ort (1 bis 100 km) oder die Gemeinde, in der der Ort liegt. Für die Gemeinde bestimmt die App über die Koordinate des Ortes den amtlichen Gemeindeumriss (BKG) und lädt die Ziele, die der DZT dieser Gemeinde zuordnet (`schema:containedInPlace`); Ziele ohne diese Zuordnung erscheinen dort nicht. Die Abfrage lädt zunächst die 300 nächstgelegenen Ziele im eingestellten Umkreis bzw. in der Gemeinde (im Umkreis mit `con:limit 10000` und Teilflächen-Aufteilung ab 10.000 Geo-Objekten; Ziele ohne Koordinate zuletzt). Gibt es mehr Treffer, holt „Weitere Ziele laden“ im Cockpit jeweils die nächsten 300; die Anzeige ist keine vollständige Erfassung aller Sehenswürdigkeiten im Suchgebiet. Die Liste zeigt die passenden Treffer seitenweise, der Foto-Katalog höchstens 60 Karten. Filter und Suche wirken auf die geladene Auswahl; Cockpit und Katalog nennen, wie viele Ziele geladen, passend zum Filter und angezeigt sind.",
         "",
         "## Datenquelle",
         "",
@@ -202,7 +202,7 @@
         "typ": "string",
         "laenge": 255
       },
-      "default": "Anzahl der geladenen Sehenswürdigkeiten im ausgewählten Umkreis. Die DZT-Abfrage lädt zunächst 300 Datensätze, weitere über „Weitere Ziele laden“; das ist keine vollständige Erfassung.",
+      "default": "Anzahl der geladenen Sehenswürdigkeiten im ausgewählten Suchgebiet. Die DZT-Abfrage lädt zunächst 300 Datensätze, weitere über „Weitere Ziele laden“; das ist keine vollständige Erfassung.",
       "erforderlich": "nein"
     },
     "kpiKontext2": {
